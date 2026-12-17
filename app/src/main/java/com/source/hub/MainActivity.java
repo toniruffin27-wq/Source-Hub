@@ -505,6 +505,35 @@ public class MainActivity extends Activity {
         }
 
         @JavascriptInterface
+        public String localModel(String body) {
+            if (body == null || body.length() == 0 || body.length() > 100000) {
+                return "{\"ok\":false,\"error\":\"bad body\"}";
+            }
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL("http://127.0.0.1:11434/api/chat").openConnection();
+                conn.setConnectTimeout(4000);
+                conn.setReadTimeout(60000);
+                conn.setRequestMethod("POST");
+                conn.setDoOutput(true);
+                conn.setRequestProperty("Content-Type", "application/json");
+                conn.setRequestProperty("Accept", "application/json");
+                OutputStream out = conn.getOutputStream();
+                out.write(body.getBytes(StandardCharsets.UTF_8));
+                out.close();
+                int code = conn.getResponseCode();
+                String text = readLimited(code >= 400 ? conn.getErrorStream() : conn.getInputStream());
+                String escaped = text.replace("\\", "\\\\").replace("\"", "\\\"").replace("\n", " ").replace("\r", " ");
+                boolean ok = code >= 200 && code < 300;
+                return "{\"ok\":" + ok + ",\"code\":" + code + ",\"body\":\"" + escaped + "\"}";
+            } catch (Exception e) {
+                return "{\"ok\":false,\"error\":\"model\"}";
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
+        }
+
+        @JavascriptInterface
         public void mail(String to, String subject, String body) {
             if (to == null || !to.matches("[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,120}")) return;
             Intent intent = new Intent(Intent.ACTION_SENDTO);

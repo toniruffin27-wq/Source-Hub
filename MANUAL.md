@@ -23,7 +23,7 @@ The computer is this tablet, not a remote virtual machine.
 - Handoff sends the note to the agent you name: Eve, SEVZ, SourceBots, Great Source AI, or Source Music.
 - Team messages can be acknowledged. An acknowledgement wakes that agent.
 - Coding task files a GitHub issue on the repository you name. If you do not name one, it uses toniruffin27-wq/Source-Hub. Track pull request records the number and state, including merged, and can wake a routine named `github:merged`.
-- Change, Upgrade, Fix, and Self-heal write the order into that app's own repository (toniruffin27-wq/sevz, toniruffin27-wq/sourcebots, or toniruffin27-wq/great-source-ai) and start that repository's build. Nothing is installed until you confirm.
+- A change edits a file in that app's repository. Say change, the app, the file path, find, the old text, replace, and the new text. Upgrade starts that repository's build in the cloud. Cloud sends the job to the cloud computer, which runs the check and writes the result. Talk uses a live model. On the tablet, Termux needs: pkg update, pkg install ollama, ollama serve, and ollama pull llama3.2. The GitHub token must be allowed to see sevz, sourcebots, great-source-ai, and source-music or those repositories will not answer.
 - Install opens the real copy in Drive and hands it to the tablet installer after you allow it. SEVZ is com.sourceai.sevz, SourceBots is com.sourcebots.app, and Great Source AI is com.unfiltered.chat.
 - Create makes a new private repository under toniruffin27-wq. It does not put the new app inside Source-Hub.
 - Connect, in Settings, tells you whether each of those three repositories answered.

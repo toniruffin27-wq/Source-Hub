@@ -1,0 +1,49 @@
+name: Cloud computer
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  computer:
+    name: Run the job
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Run the job on the cloud computer
+        run: |
+          set -euo pipefail
+          mkdir -p cloud
+          {
+            echo "Cloud computer ran at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+            echo
+            if [ -f cloud/inbox.txt ]; then
+              echo "Job:"
+              cat cloud/inbox.txt
+            else
+              echo "No job was waiting."
+            fi
+            echo
+            node tools/check-platform.mjs 1
+            node tools/check-actions.mjs
+          } | tee cloud/outbox.txt
+
+      - name: Save the result
+        run: |
+          set -euo pipefail
+          git config user.name "source-hub"
+          git config user.email "358521556+toniruffin27-wq@users.noreply.github.com"
+          git add cloud/outbox.txt
+          if git diff --cached --quiet; then
+            echo "No change to save"
+          else
+            git commit -m "Cloud computer result"
+            git push
+          fi

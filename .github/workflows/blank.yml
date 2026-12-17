@@ -156,7 +156,12 @@ jobs:
             test -s app/src/main/assets/www/platform.js
             test -s tools/check-platform.mjs
             test -s MANUAL.md
+            grep -q "public String localModel" "$java"
+            test -s app/src/main/assets/www/actions.js
+            test -s tools/check-actions.mjs
+            test -s .github/workflows/cloud.yml
             node tools/check-platform.mjs "$pass"
+            node tools/check-actions.mjs
             echo "Check pass $pass of 3 passed"
           done
           echo "Three checks passed"
