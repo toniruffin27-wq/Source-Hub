@@ -1,0 +1,73 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8"/>
+<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<title>Source Hub</title>
+<style>
+  :root { --ink:#1c1612; --paper:#f7f1ea; --gold:#9a6b1f; --peach:#c46a45; --mist:#5c5148; --line:#e0d4c6; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--paper); color:var(--ink); font-family:Georgia,serif; }
+  button { font:inherit; }
+  .wrap { max-width:28rem; margin:0 auto; padding:2rem 1.25rem 4rem; }
+  .plasma { width:7.5rem; height:7.5rem; margin:0 auto; border-radius:999px; overflow:hidden; position:relative; background:var(--ink); box-shadow:0 0 0 8px rgba(154,107,31,.16); }
+  .blob { position:absolute; width:88%; height:88%; border-radius:999px; filter:blur(5px); }
+  .a { background:var(--peach); animation:a 4.2s ease-in-out infinite; }
+  .b { right:0; bottom:0; background:var(--gold); animation:b 5.6s ease-in-out infinite; }
+  .c { left:20%; top:18%; width:55%; height:55%; background:var(--paper); animation:c 3.4s ease-in-out infinite; }
+  .ring { position:absolute; inset:0; border-radius:999px; border:2px solid var(--gold); }
+  @keyframes a { 50% { transform:translate(22%,18%) scale(1.12); } }
+  @keyframes b { 50% { transform:translate(-18%,16%) scale(.84); } }
+  @keyframes c { 50% { transform:translate(-10%,-14%) scale(1.08); } }
+  h1 { font-weight:500; font-size:2.2rem; text-align:center; }
+  .sub, .err { text-align:center; color:var(--mist); font-family:sans-serif; }
+  .err { color:var(--peach); min-height:1.4rem; }
+  .dots { display:flex; gap:.7rem; justify-content:center; }
+  .dot { width:.7rem; height:.7rem; border-radius:999px; border:1px solid var(--gold); }
+  .dot.on { background:var(--gold); }
+  .pad { display:grid; grid-template-columns:repeat(3,1fr); gap:.6rem; }
+  .pad button { min-height:3.2rem; border-radius:999px; border:1px solid var(--line); background:#efe6db; }
+  .hidden { display:none; }
+</style>
+</head>
+<body>
+<main class="wrap" id="lock">
+  <div class="plasma"><span class="blob a"></span><span class="blob b"></span><span class="blob c"></span><span class="ring"></span></div>
+  <h1>Source Hub</h1>
+  <p class="sub">Enter the code.</p>
+  <div class="dots" id="dots"></div>
+  <p class="err" id="err"></p>
+  <div class="pad" id="pad"></div>
+</main>
+<main class="wrap hidden" id="deck">
+  <h1 style="text-align:left">Source Hub</h1>
+  <p class="sub" style="text-align:left">SEVZ, SourceBots, Great Source AI, and Source Music sit on this deck.</p>
+</main>
+<script>
+let code = "";
+const dots = document.getElementById("dots");
+for (let i = 0; i < 4; i++) dots.appendChild(Object.assign(document.createElement("span"), {className:"dot"}));
+function paint() { [...dots.children].forEach((d,i) => d.className = "dot" + (i < code.length ? " on" : "")); }
+function press(k) {
+  document.getElementById("err").textContent = "";
+  if (k === "del") { code = code.slice(0,-1); paint(); return; }
+  code = (code + k).slice(0,4); paint();
+  if (code.length < 4) return;
+  if (code === "0110") {
+    document.getElementById("lock").classList.add("hidden");
+    document.getElementById("deck").classList.remove("hidden");
+    return;
+  }
+  code = ""; paint();
+  document.getElementById("err").textContent = "That code does not open the hub.";
+}
+["1","2","3","4","5","6","7","8","9","","0","del"].forEach((k) => {
+  const b = document.createElement("button");
+  b.type = "button";
+  b.textContent = k === "del" ? "\u232b" : k;
+  if (!k) b.disabled = true; else b.onclick = () => press(k);
+  document.getElementById("pad").appendChild(b);
+});
+</script>
+</body>
+</html>

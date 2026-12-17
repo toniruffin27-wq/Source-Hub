@@ -1,2 +1,5 @@
 # Source-Hub
-Run , change , update,create all apps 
+
+Source Hub Android app. Lock code: 0110.
+
+The Actions workflow builds app-debug.apk. Download it from the run's Artifacts section.
