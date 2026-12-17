@@ -25,6 +25,7 @@
   @keyframes drift2 { 50% { transform:translate(-16%, -10%) scale(.82); } }
   @keyframes drift3 { 50% { transform:translate(-8%, 16%) scale(1.2); } }
   h1 { font-weight:500; font-size:2.4rem; margin:.2rem 0; }
+  h2 { font-weight:500; font-size:1.25rem; margin:.1rem 0 .35rem; }
   p { color:var(--mist); line-height:1.45; }
   .center { text-align:center; }
   .dots { display:flex; gap:.7rem; justify-content:center; margin:.4rem 0 1rem; }
@@ -36,14 +37,14 @@
   .err { min-height:1.3rem; color:var(--peach); text-align:center; font-family:sans-serif; }
   .layout { width:min(980px, 100%); margin:0 auto; display:grid; grid-template-columns:16rem 1fr; gap:1.4rem; align-items:start; }
   .cards { display:grid; grid-template-columns:1fr 1fr; gap:.7rem; }
-  .card, .panel { background:var(--card); border:1px solid var(--line); border-radius:1.1rem; padding:.9rem 1rem; }
-  .card h2, .panel h2 { margin:.1rem 0 .35rem; font-size:1.25rem; font-weight:500; }
+  .card, .panel { background:var(--card); border:1px solid var(--line); border-radius:1.1rem; padding:.9rem 1rem; margin-top:.7rem; }
   .card p, .panel p { margin:.2rem 0 .7rem; font-family:sans-serif; font-size:.92rem; }
   .row { display:flex; flex-wrap:wrap; gap:.4rem; }
   .row button { padding:.35rem .8rem; }
   .ask, .token { width:100%; border:1px solid var(--line); background:#fff; border-radius:.8rem; padding:.7rem .8rem; font-family:sans-serif; }
   .status { font-family:sans-serif; color:var(--ink); min-height:1.3rem; }
-  pre { white-space:pre-wrap; word-break:break-word; background:#1c1612; color:#f6efe6; border-radius:.8rem; padding:.8rem; font-size:.75rem; line-height:1.4; max-height:22rem; overflow:auto; }
+  pre { white-space:pre-wrap; word-break:break-word; background:#1c1612; color:#f6efe6; border-radius:.8rem; padding:.8rem; font-size:.75rem; line-height:1.4; overflow:auto; }
+  .file h3 { font-family:sans-serif; font-size:.95rem; margin:0 0 .4rem; }
   @media (max-width:760px) { .layout, .cards { grid-template-columns:1fr; } }
 </style>
 </head>
@@ -64,8 +65,8 @@
     </div>
     <div>
       <h1>Source Hub</h1>
-      <p>It does what you type. SEVZ, SourceBots, Great Source AI, and Source Music sit on this deck. Check, upgrade, and fix go through GitHub. Nothing is handed over until the check passes.</p>
-      <div class="panel">
+      <p>It does what you type. SEVZ, SourceBots, Great Source AI, and Source Music sit on this deck. Check, upgrade, fix, and create go through GitHub. A build is not handed over until it passes.</p>
+      <div class="panel" style="margin-top:0">
         <h2>The whole set</h2>
         <div class="row">
           <button type="button" id="buildAll">Build all</button>
@@ -73,31 +74,201 @@
           <button type="button" id="checkOnly">Check only</button>
           <button type="button" id="install">Install newest</button>
           <button type="button" id="settingsBtn">Settings</button>
-          <button type="button" id="codeBtn">The code</button>
         </div>
       </div>
-      <div class="cards" id="apps" style="margin-top:.7rem"></div>
-      <div class="panel" style="margin-top:.7rem">
+      <div class="cards" id="apps"></div>
+      <div class="panel">
         <h2>Tell Source Hub</h2>
         <input class="ask" id="ask" placeholder="What do you want done?" />
         <div class="row" style="margin-top:.55rem"><button type="button" id="send">Send</button></div>
         <p class="status" id="status"></p>
       </div>
-      <div class="panel hidden" id="settings" style="margin-top:.7rem">
+      <div class="panel hidden" id="settings">
         <h2>GitHub token</h2>
         <p>Paste the token here. It stays on this tablet and is what the hub uses to talk to GitHub.</p>
         <input class="token" id="token" type="password" placeholder="github_pat_..." />
         <div class="row" style="margin-top:.55rem"><button type="button" id="saveToken">Save token</button></div>
       </div>
-      <div class="panel" style="margin-top:.7rem">
+      <div class="panel">
         <h2>Create an app</h2>
         <input class="ask" id="newName" placeholder="Name of the new app" />
         <div class="row" style="margin-top:.55rem"><button type="button" id="create">Create</button></div>
       </div>
-      <div class="panel hidden" id="code" style="margin-top:.7rem">
-        <h2>The code from this hub</h2>
-        <p>This is the workflow for SEVZ, SourceBots, Great Source AI, and Source Music. It checks, then builds, and it does not hand the app over if the build fails.</p>
-        <pre id="yaml">Loading the code...</pre>
+      <div class="panel">
+        <h2>Gradle and the workflows</h2>
+        <p>settings.gradle, build.gradle, app/build.gradle, gradle.properties, the hub workflow, and the self-healing workflow for SEVZ, SourceBots, Great Source AI, and Source Music.</p>
+        <div class="file"><h3>settings.gradle</h3><pre>pluginManagement {
+    repositories {
+        google()
+        mavenCentral()
+        gradlePluginPortal()
+    }
+}
+dependencyResolutionManagement {
+    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
+    repositories {
+        google()
+        mavenCentral()
+    }
+}
+rootProject.name = "SourceHub"
+include ":app"</pre></div>
+        <div class="file"><h3>build.gradle</h3><pre>plugins {
+    id "com.android.application" version "8.5.2" apply false
+}</pre></div>
+        <div class="file"><h3>app/build.gradle</h3><pre>plugins {
+    id "com.android.application"
+}
+
+android {
+    namespace "com.source.hub"
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "com.source.hub"
+        minSdk 24
+        targetSdk 34
+        versionCode 5
+        versionName "0.3.2"
+    }
+
+    signingConfigs {
+        debug {
+            v1SigningEnabled true
+            v2SigningEnabled true
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+}</pre></div>
+        <div class="file"><h3>gradle.properties</h3><pre>android.useAndroidX=true
+org.gradle.jvmargs=-Xmx2g</pre></div>
+        <div class="file"><h3>.github/workflows/blank.yml</h3><pre>name: Source Hub
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: What to do
+        required: true
+        default: build-all
+        type: choice
+        options:
+          - build-all
+          - upgrade-all
+          - create-new-app
+          - check-only
+          - check
+          - upgrade
+          - fix
+      app:
+        description: Which app
+        required: false
+        type: string
+      new-app-name:
+        description: Name of the new app
+        required: false
+        type: string
+      request:
+        description: What you asked Source Hub to do
+        required: false
+        type: string
+
+jobs:
+  apk:
+    name: Build Source Hub APK
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Record the request
+        run: echo "Source Hub recorded the request"
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: android-actions/setup-android@v4
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build the APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SourceHub
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error</pre></div>
+        <div class="file"><h3>source-hub.yml</h3><pre>name: Source Hub
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "What to do"
+        required: true
+        default: "build-all"
+        type: choice
+        options:
+          - build-all
+          - upgrade-all
+          - create-new-app
+          - check-only
+      new-app-name:
+        description: "Name of new app to create"
+        required: false
+        type: string
+
+jobs:
+  build-and-check:
+    name: Build and full-check
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app: [sevz, sourcebots, great-source-ai, source-music]
+    steps:
+      - name: Checkout the app
+        uses: actions/checkout@v4
+        with:
+          repository: toniruffin27-wq/${{ matrix.app }}
+          path: apps/${{ matrix.app }}
+          persist-credentials: false
+      - name: Build until it passes
+        working-directory: apps/${{ matrix.app }}
+        if: github.event.inputs.action != 'check-only'
+        run: |
+          set -euo pipefail
+          MAX_ATTEMPTS=5
+          ATTEMPT=1
+          BUILT=0
+          while [ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]; do
+            echo "=== Build attempt $ATTEMPT/$MAX_ATTEMPTS ==="
+            if [ -f "./gradlew" ]; then
+              chmod +x ./gradlew
+              if ./gradlew assembleRelease --stacktrace --no-daemon; then BUILT=1; break; fi
+            elif [ -f "./build.sh" ]; then
+              if bash ./build.sh; then BUILT=1; break; fi
+            else
+              echo "No ./gradlew or ./build.sh"
+              exit 1
+            fi
+            ATTEMPT=$((ATTEMPT + 1))
+          done
+          if [ "$BUILT" -ne 1 ]; then echo "Build failed after $MAX_ATTEMPTS attempts"; exit 1; fi
+          if [ -d tests ]; then
+            for script in tests/run*.sh; do
+              [ -f "$script" ] && bash "$script"
+            done
+          fi
+          echo "Build + tests passed"</pre></div>
       </div>
     </div>
   </div>
@@ -138,7 +309,6 @@ function press(k) {
   if (code === "0110") {
     document.getElementById("lock").classList.add("hidden");
     document.getElementById("deck").classList.remove("hidden");
-    loadCode();
     return;
   }
   code = ""; paint();
@@ -154,7 +324,6 @@ function press(k) {
 const saved = localStorage.getItem("sourceHubToken") || "";
 if (saved) document.getElementById("token").value = saved;
 document.getElementById("settingsBtn").onclick = () => document.getElementById("settings").classList.toggle("hidden");
-document.getElementById("codeBtn").onclick = () => { document.getElementById("code").classList.toggle("hidden"); loadCode(); };
 document.getElementById("saveToken").onclick = () => {
   localStorage.setItem("sourceHubToken", document.getElementById("token").value.trim());
   say("Token saved on this tablet.");
@@ -178,11 +347,6 @@ document.getElementById("install").onclick = () => {
   say("Opening the newest install.");
 };
 function say(text) { document.getElementById("status").textContent = text; }
-function loadCode() {
-  const slot = document.getElementById("yaml");
-  if (slot.dataset.loaded) return;
-  fetch("source-hub.yml").then((r) => r.text()).then((t) => { slot.textContent = t; slot.dataset.loaded = "1"; }).catch(() => { slot.textContent = "The workflow is packaged with this app as source-hub.yml."; });
-}
 function dispatch(action, app, newName, request) {
   const token = (localStorage.getItem("sourceHubToken") || "").trim();
   if (!token) { say("Open Settings and save your GitHub token first."); document.getElementById("settings").classList.remove("hidden"); return; }
