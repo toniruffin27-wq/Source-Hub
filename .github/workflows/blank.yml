@@ -8,16 +8,22 @@ on:
       action:
         description: What to do
         required: true
-        default: build
+        default: build-all
         type: choice
         options:
-          - build
+          - build-all
+          - upgrade-all
+          - create-new-app
+          - check-only
           - check
           - upgrade
           - fix
-          - create
       app:
         description: Which app
+        required: false
+        type: string
+      new-app-name:
+        description: Name of the new app
         required: false
         type: string
       request:
@@ -34,12 +40,14 @@ jobs:
 
       - name: Record the request
         env:
-          ACTION: ${{ github.event.inputs.action || 'build' }}
+          ACTION: ${{ github.event.inputs.action || 'build-all' }}
           APP: ${{ github.event.inputs.app }}
+          NEW_APP: ${{ github.event.inputs.new-app-name }}
           REQUEST: ${{ github.event.inputs.request }}
         run: |
           echo "action=$ACTION"
           echo "app=$APP"
+          echo "new-app-name=$NEW_APP"
           echo "request=$REQUEST"
 
       - uses: actions/setup-java@v4

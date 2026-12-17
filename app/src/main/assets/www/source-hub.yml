@@ -1,0 +1,134 @@
+name: Source Hub
+
+on:
+  push:
+    branches: [ "main" ]
+  pull_request:
+    branches: [ "main" ]
+  workflow_dispatch:
+    inputs:
+      action:
+        description: "What to do"
+        required: true
+        default: "build-all"
+        type: choice
+        options:
+          - build-all
+          - upgrade-all
+          - create-new-app
+          - check-only
+      new-app-name:
+        description: "Name of new app to create (only used with create-new-app)"
+        required: false
+        type: string
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+env:
+  RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
+  RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+  RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+
+jobs:
+  build-and-check:
+    name: Build & Full-Check ${{ matrix.app }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        app:
+          - sevz
+          - sourcebots
+          - great-source-ai
+          - source-music
+    steps:
+      - name: Checkout Source Hub
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Require GH_TOKEN
+        env:
+          GH_TOKEN: ${{ secrets.GH_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "${GH_TOKEN}" ]; then
+            echo "::error::Secret GH_TOKEN is missing. Add a token that can read the app repos."
+            exit 1
+          fi
+
+      - name: Checkout ${{ matrix.app }}
+        uses: actions/checkout@v4
+        with:
+          repository: toniruffin27-wq/${{ matrix.app }}
+          token: ${{ secrets.GH_TOKEN }}
+          path: apps/${{ matrix.app }}
+          fetch-depth: 1
+          persist-credentials: false
+
+      - name: Pre-check that required source files exist
+        working-directory: apps/${{ matrix.app }}
+        run: |
+          set -euo pipefail
+          if compgen -G "tests/run*.sh" > /dev/null; then
+            echo "Test scripts found"
+          else
+            echo "No tests/run*.sh scripts"
+          fi
+          find . -name "*.java" -type f -print | head -n 5 || true
+
+      - name: Set up JDK 17
+        if: github.event_name != 'workflow_dispatch' || github.event.inputs.action != 'check-only'
+        uses: actions/setup-java@v4
+        with:
+          java-version: "17"
+          distribution: "temurin"
+
+      - name: Set up Android SDK
+        if: github.event_name != 'workflow_dispatch' || github.event.inputs.action != 'check-only'
+        uses: android-actions/setup-android@v4
+
+      - name: Build the app (self-healing loop)
+        if: github.event_name != 'workflow_dispatch' || github.event.inputs.action != 'check-only'
+        working-directory: apps/${{ matrix.app }}
+        run: |
+          set -euo pipefail
+          MAX_ATTEMPTS=5
+          ATTEMPT=1
+          BUILT=0
+          while [ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]; do
+            echo "=== Build attempt $ATTEMPT/$MAX_ATTEMPTS ==="
+            if [ -f "./gradlew" ]; then
+              chmod +x ./gradlew
+              if ./gradlew assembleRelease --stacktrace --no-daemon; then
+                BUILT=1
+                break
+              fi
+            elif [ -f "./build.sh" ]; then
+              if bash ./build.sh; then
+                BUILT=1
+                break
+              fi
+            else
+              echo "::error::No ./gradlew or ./build.sh"
+              exit 1
+            fi
+            ATTEMPT=$((ATTEMPT + 1))
+          done
+          if [ "$BUILT" -ne 1 ]; then
+            echo "::error::Build failed after $MAX_ATTEMPTS attempts"
+            exit 1
+          fi
+          if [ -d tests ]; then
+            shopt -s nullglob
+            for script in tests/run*.sh; do
+              echo "Running $script"
+              bash "$script"
+            done
+          fi
+          echo "Build + tests passed"

@@ -31,7 +31,7 @@
   .dot { width:.75rem; height:.75rem; border-radius:50%; border:1px solid var(--gold); }
   .dot.on { background:var(--gold); }
   .pad { width:min(22rem, 100%); margin:0 auto; display:grid; grid-template-columns:repeat(3, 1fr); gap:.55rem; }
-  .pad button, .row button, .ghost { border:1px solid var(--line); background:#fffaf4; border-radius:999px; min-height:3rem; }
+  .pad button, .row button { border:1px solid var(--line); background:#fffaf4; border-radius:999px; min-height:3rem; font-family:sans-serif; font-size:.92rem; }
   .pad button:active, .row button:active { background:#f0e2d2; }
   .err { min-height:1.3rem; color:var(--peach); text-align:center; font-family:sans-serif; }
   .layout { width:min(980px, 100%); margin:0 auto; display:grid; grid-template-columns:16rem 1fr; gap:1.4rem; align-items:start; }
@@ -40,19 +40,18 @@
   .card h2, .panel h2 { margin:.1rem 0 .35rem; font-size:1.25rem; font-weight:500; }
   .card p, .panel p { margin:.2rem 0 .7rem; font-family:sans-serif; font-size:.92rem; }
   .row { display:flex; flex-wrap:wrap; gap:.4rem; }
-  .row button, .ghost { font-family:sans-serif; font-size:.92rem; padding:.35rem .8rem; }
+  .row button { padding:.35rem .8rem; }
   .ask, .token { width:100%; border:1px solid var(--line); background:#fff; border-radius:.8rem; padding:.7rem .8rem; font-family:sans-serif; }
   .status { font-family:sans-serif; color:var(--ink); min-height:1.3rem; }
-  @media (max-width:760px) {
-    .layout, .cards { grid-template-columns:1fr; }
-  }
+  pre { white-space:pre-wrap; word-break:break-word; background:#1c1612; color:#f6efe6; border-radius:.8rem; padding:.8rem; font-size:.75rem; line-height:1.4; max-height:22rem; overflow:auto; }
+  @media (max-width:760px) { .layout, .cards { grid-template-columns:1fr; } }
 </style>
 </head>
 <body>
 <section class="screen" id="lock">
   <div class="orb"><div class="core"><div class="shimmer"></div><span class="blob a"></span><span class="blob b"></span><span class="blob c"></span></div><div class="ring"></div></div>
   <h1 class="center">Source Hub</h1>
-  <p class="center">Enter  the code.</p>
+  <p class="center">Enter the code.</p>
   <div class="dots" id="dots"></div>
   <p class="err" id="err"></p>
   <div class="pad" id="pad"></div>
@@ -61,25 +60,32 @@
   <div class="layout">
     <div>
       <div class="orb"><div class="core"><div class="shimmer"></div><span class="blob a"></span><span class="blob b"></span><span class="blob c"></span></div><div class="ring"></div></div>
-      <p class="center">The ring stays whole. The center keeps moving.</p>
+      <p class="center">The ring stays whole. The plasma inside keeps moving.</p>
     </div>
     <div>
       <h1>Source Hub</h1>
-      <p>This deck holds SEVZ, SourceBots, Great Source AI, and Source Music. Check, upgrade, fix, or create from here. The work goes through GitHub.</p>
-      <div class="cards" id="apps"></div>
+      <p>It does what you type. SEVZ, SourceBots, Great Source AI, and Source Music sit on this deck. Check, upgrade, and fix go through GitHub. Nothing is handed over until the check passes.</p>
+      <div class="panel">
+        <h2>The whole set</h2>
+        <div class="row">
+          <button type="button" id="buildAll">Build all</button>
+          <button type="button" id="upgradeAll">Upgrade all</button>
+          <button type="button" id="checkOnly">Check only</button>
+          <button type="button" id="install">Install newest</button>
+          <button type="button" id="settingsBtn">Settings</button>
+          <button type="button" id="codeBtn">The code</button>
+        </div>
+      </div>
+      <div class="cards" id="apps" style="margin-top:.7rem"></div>
       <div class="panel" style="margin-top:.7rem">
         <h2>Tell Source Hub</h2>
         <input class="ask" id="ask" placeholder="What do you want done?" />
-        <div class="row" style="margin-top:.55rem">
-          <button type="button" id="send">Send</button>
-          <button type="button" id="install">Install the newest Source Hub</button>
-          <button type="button" class="ghost" id="settingsBtn">Settings</button>
-        </div>
+        <div class="row" style="margin-top:.55rem"><button type="button" id="send">Send</button></div>
         <p class="status" id="status"></p>
       </div>
       <div class="panel hidden" id="settings" style="margin-top:.7rem">
         <h2>GitHub token</h2>
-        <p>Paste the token for this hub. It stays on this tablet.</p>
+        <p>Paste the token here. It stays on this tablet and is what the hub uses to talk to GitHub.</p>
         <input class="token" id="token" type="password" placeholder="github_pat_..." />
         <div class="row" style="margin-top:.55rem"><button type="button" id="saveToken">Save token</button></div>
       </div>
@@ -88,15 +94,20 @@
         <input class="ask" id="newName" placeholder="Name of the new app" />
         <div class="row" style="margin-top:.55rem"><button type="button" id="create">Create</button></div>
       </div>
+      <div class="panel hidden" id="code" style="margin-top:.7rem">
+        <h2>The code from this hub</h2>
+        <p>This is the workflow for SEVZ, SourceBots, Great Source AI, and Source Music. It checks, then builds, and it does not hand the app over if the build fails.</p>
+        <pre id="yaml">Loading the code...</pre>
+      </div>
     </div>
   </div>
 </section>
 <script>
 const apps = [
   ["SEVZ", "The living mark. Check it, upgrade it, or fix it from here."],
-  ["SourceBots", "The bots that build and check before anything is handed over."],
-  ["Great Source AI", "The warm deck. This hub uses less blue than that one."],
-  ["Source Music", "The music app on this same deck."]
+  ["SourceBots", "Builds and checks, and does not hand work over until it passes."],
+  ["Great Source AI", "On this deck too. This hub stays warm, with very little blue."],
+  ["Source Music", "The music app on the same deck."]
 ];
 const box = document.getElementById("apps");
 apps.forEach(([name, line]) => {
@@ -106,11 +117,11 @@ apps.forEach(([name, line]) => {
   card.querySelector("h2").textContent = name;
   card.querySelector("p").textContent = line;
   const row = card.querySelector(".row");
-  ["Check", "Upgrade", "Fix"].forEach((label) => {
+  [["Check", "check"], ["Upgrade", "upgrade"], ["Fix", "fix"]].forEach(([label, action]) => {
     const b = document.createElement("button");
     b.type = "button";
     b.textContent = label;
-    b.onclick = () => dispatch(label.toLowerCase(), name, label + " " + name);
+    b.onclick = () => dispatch(action, name, "", label + " " + name);
     row.appendChild(b);
   });
   box.appendChild(card);
@@ -127,6 +138,7 @@ function press(k) {
   if (code === "0110") {
     document.getElementById("lock").classList.add("hidden");
     document.getElementById("deck").classList.remove("hidden");
+    loadCode();
     return;
   }
   code = ""; paint();
@@ -142,19 +154,23 @@ function press(k) {
 const saved = localStorage.getItem("sourceHubToken") || "";
 if (saved) document.getElementById("token").value = saved;
 document.getElementById("settingsBtn").onclick = () => document.getElementById("settings").classList.toggle("hidden");
+document.getElementById("codeBtn").onclick = () => { document.getElementById("code").classList.toggle("hidden"); loadCode(); };
 document.getElementById("saveToken").onclick = () => {
   localStorage.setItem("sourceHubToken", document.getElementById("token").value.trim());
   say("Token saved on this tablet.");
 };
+document.getElementById("buildAll").onclick = () => dispatch("build-all", "", "", "Build all");
+document.getElementById("upgradeAll").onclick = () => dispatch("upgrade-all", "", "", "Upgrade all");
+document.getElementById("checkOnly").onclick = () => dispatch("check-only", "", "", "Check only");
 document.getElementById("send").onclick = () => {
   const text = document.getElementById("ask").value.trim();
   if (!text) { say("Type what you want done."); return; }
-  dispatch("build", "", text);
+  dispatch("build-all", "", "", text);
 };
 document.getElementById("create").onclick = () => {
   const name = document.getElementById("newName").value.trim();
   if (!name) { say("Name the new app first."); return; }
-  dispatch("create", name, "Create " + name);
+  dispatch("create-new-app", "", name, "Create " + name);
 };
 document.getElementById("install").onclick = () => {
   if (!window.Hub) { say("Install opens from the tablet app."); return; }
@@ -162,18 +178,23 @@ document.getElementById("install").onclick = () => {
   say("Opening the newest install.");
 };
 function say(text) { document.getElementById("status").textContent = text; }
-function dispatch(action, app, request) {
+function loadCode() {
+  const slot = document.getElementById("yaml");
+  if (slot.dataset.loaded) return;
+  fetch("source-hub.yml").then((r) => r.text()).then((t) => { slot.textContent = t; slot.dataset.loaded = "1"; }).catch(() => { slot.textContent = "The workflow is packaged with this app as source-hub.yml."; });
+}
+function dispatch(action, app, newName, request) {
   const token = (localStorage.getItem("sourceHubToken") || "").trim();
   if (!token) { say("Open Settings and save your GitHub token first."); document.getElementById("settings").classList.remove("hidden"); return; }
   if (!window.Hub) { say("GitHub runs from the tablet app."); return; }
   say("Sending " + action + (app ? " for " + app : "") + "...");
-  const body = JSON.stringify({ ref:"main", inputs:{ action:action, app:app || "", request:request || "" } });
+  const body = JSON.stringify({ ref:"main", inputs:{ action:action, app:app || "", "new-app-name": newName || "", request:request || "" } });
   let raw;
   try { raw = Hub.github("POST", "/repos/toniruffin27-wq/Source-Hub/actions/workflows/blank.yml/dispatches", token, body); }
   catch (e) { say("Could not reach GitHub."); return; }
   let data = {};
   try { data = JSON.parse(raw); } catch (e) { say("GitHub sent an unreadable answer."); return; }
-  if (data.ok) say("GitHub accepted it" + (app ? " for " + app : "") + ".");
+  if (data.ok) say("GitHub accepted " + action + (app ? " for " + app : "") + ".");
   else say(data.error || ("GitHub said no (" + (data.code || "?") + "). Check the token."));
 }
 </script>
