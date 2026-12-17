@@ -38,6 +38,44 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Check everything from the chat is in the app
+        run: |
+          set -euo pipefail
+          html=app/src/main/assets/www/index.html
+          java=app/src/main/java/com/source/hub/MainActivity.java
+          manifest=app/src/main/AndroidManifest.xml
+          for needle in \
+            "0110" \
+            "SEVZ" \
+            "SourceBots" \
+            "Great Source AI" \
+            "Source Music" \
+            "settings.gradle" \
+            "build.gradle" \
+            "gradle.properties" \
+            "source-hub.yml" \
+            "build-all" \
+            "upgrade-all" \
+            "create-new-app" \
+            "check-only" \
+            "GitHub token" \
+            "Install newest" \
+            "plasma" \
+            "The ring stays whole"
+          do
+            grep -q "$needle" "$html" || { echo "::error::Missing $needle"; exit 1; }
+          done
+          grep -q 'versionName "0.3.2"' app/build.gradle
+          grep -q 'versionName "0.3.2"' app/src/main/assets/www/files/app-build.gradle
+          test -f app/src/main/assets/www/source-hub.yml
+          test -f app/src/main/assets/www/files/settings.gradle
+          test -f app/src/main/assets/www/files/build.gradle
+          test -f app/src/main/assets/www/files/gradle.properties
+          test -f app/src/main/assets/www/files/blank.yml
+          grep -q "JavascriptInterface" "$java"
+          grep -q "INTERNET" "$manifest"
+          echo "Chat checklist passed"
+
       - name: Record the request
         env:
           ACTION: ${{ github.event.inputs.action || 'build-all' }}
