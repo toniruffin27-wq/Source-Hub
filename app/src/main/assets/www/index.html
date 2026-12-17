@@ -5,10 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Source Hub</title>
 <style>
-  :root { --ink:#1c1612; --paper:#f4e2cc; --gold:#8d6424; --peach:#c56b42; --mist:#6a5344; --line:#e4d0b8; --card:#fffaf4; }
+  :root { --ink:#1c1612; --paper:#f7f1ea; --gold:#9a6b1f; --peach:#c46a45; --mist:#5c5148; --muted:#6f6258; --line:#e0d4c6; --card:#efe6db; }
   * { box-sizing:border-box; }
-  html, body { margin:0; color:var(--ink); font-family:Georgia, "Times New Roman", serif; }
-  body { min-height:100vh; background: radial-gradient(900px 420px at 50% -8%, #f8e7cf 0%, rgba(248,231,207,0) 62%), linear-gradient(180deg, #f3d7b0 0%, #f7efe4 46%, #f4e2cc 100%); }
+  html, body { margin:0; background:var(--paper); color:var(--ink); font-family:Georgia, "Times New Roman", serif; }
   button, input { font:inherit; color:inherit; }
   button { cursor:pointer; }
   .hidden { display:none !important; }
@@ -94,6 +93,14 @@
         <h2>Create an app</h2>
         <input class="ask" id="newName" placeholder="Name of the new app" />
         <div class="row" style="margin-top:.55rem"><button type="button" id="create">Create</button></div>
+      </div>
+
+      <div class="panel">
+        <h2>Original fleet</h2>
+        <p>SEVZ 0.1.29, com.sourceai.sevz. Voice-first control of the tablet. Live transcript, spoken delete, Home, Drive, and memory. Autonomous watch is an add-on. The ring stays whole.</p>
+        <p>SourceBots 0.8.12, com.sourcebots.app. Builds and installs apps, then stays in the loop until the build is actually clean. Nothing is handed over until every check passes.</p>
+        <p>Great Source AI 1.0.16, com.unfiltered.chat. Research atelier: memory, files, and a handoff that does not ask twice. Source Hub uses that same paper, gold, and peach. The clouds and the sun stay on Great Source AI.</p>
+        <p>Source Music 0.2.0, com.source.music. Three-source player. Same color language, its own layout.</p>
       </div>
       <div class="panel">
         <h2>Gradle and the workflows</h2>

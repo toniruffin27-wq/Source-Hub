@@ -1,4 +1,4 @@
-package com.source.bots;
+package com.unfiltered.chat;
 
 import android.app.Activity;
 import android.os.Bundle;

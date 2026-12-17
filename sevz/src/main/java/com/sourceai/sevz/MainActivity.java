@@ -1,4 +1,4 @@
-package com.source.sevz;
+package com.sourceai.sevz;
 
 import android.app.Activity;
 import android.os.Bundle;

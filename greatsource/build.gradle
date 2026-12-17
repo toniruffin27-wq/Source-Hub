@@ -3,14 +3,14 @@ plugins {
 }
 
 android {
-    namespace "com.source.great"
+    namespace "com.unfiltered.chat"
     compileSdk 34
     defaultConfig {
-        applicationId "com.source.great"
+        applicationId "com.unfiltered.chat"
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName "0.4.0"
+        versionCode 2
+        versionName "1.0.16"
     }
     signingConfigs {
         debug {

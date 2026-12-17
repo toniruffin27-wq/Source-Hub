@@ -3,14 +3,14 @@ plugins {
 }
 
 android {
-    namespace "com.source.bots"
+    namespace "com.sourcebots.app"
     compileSdk 34
     defaultConfig {
-        applicationId "com.source.bots"
+        applicationId "com.sourcebots.app"
         minSdk 24
         targetSdk 34
-        versionCode 1
-        versionName "0.4.0"
+        versionCode 2
+        versionName "0.8.12"
     }
     signingConfigs {
         debug {
