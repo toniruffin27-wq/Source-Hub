@@ -166,7 +166,11 @@ public class MainActivity extends Activity {
         @JavascriptInterface
         public void open(String url) {
             if (url == null) return;
-            boolean allowed = url.startsWith("https://github.com/toniruffin27-wq/")
+            boolean drive = url.startsWith("https://drive.google.com/uc?export=download&id=")
+                    && url.length() < 180
+                    && url.substring("https://drive.google.com/uc?export=download&id=".length()).matches("[A-Za-z0-9_-]+");
+            boolean allowed = drive
+                    || url.startsWith("https://github.com/toniruffin27-wq/")
                     || url.startsWith("https://raw.githubusercontent.com/toniruffin27-wq/")
                     || url.startsWith("https://cdn.jsdelivr.net/gh/toniruffin27-wq/");
             if (!allowed) return;
@@ -407,6 +411,10 @@ public class MainActivity extends Activity {
             if (path == null || !path.startsWith("/") || path.contains("..") || path.contains("://")) {
                 return "{\"ok\":false,\"error\":\"bad path\"}";
             }
+            boolean mine = path.equals("/user")
+                    || path.startsWith("/user/repos")
+                    || path.startsWith("/repos/toniruffin27-wq/");
+            if (!mine) return "{\"ok\":false,\"error\":\"bad path\"}";
             HttpURLConnection conn = null;
             try {
                 conn = (HttpURLConnection) new URL("https://api.github.com" + path).openConnection();

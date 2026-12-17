@@ -489,7 +489,8 @@
       if (id === "coding-task") {
         var task = { id: "c" + (state.seq++), repo: input.repo || "toniruffin27-wq/Source-Hub", text: String(input.text || ""), at: Date.now() };
         state.coding.push(task);
-        if (bridge.github) bridge.github("POST", "/repos/toniruffin27-wq/Source-Hub/issues", JSON.stringify({ title: "Coding agent: " + task.repo, body: task.text }));
+        var issueRepo = /^toniruffin27-wq\/[A-Za-z0-9._-]+$/.test(task.repo) ? task.repo : "toniruffin27-wq/Source-Hub";
+        if (bridge.github) bridge.github("POST", "/repos/" + issueRepo + "/issues", JSON.stringify({ title: "Coding agent: " + task.repo, body: task.text }));
         return ok({ id: task.id });
       }
       if (id === "pr-track") {

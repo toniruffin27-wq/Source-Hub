@@ -185,7 +185,11 @@ const modes = { Direct:{rate:1.04}, Story:{rate:0.9}, Debate:{rate:1.14}, Calm:{
 let voice = "Eve", mode = "Direct", quiet = false, listening = false, rec = null, open = 0, pending = null, always = localStorage.getItem("sourceHubAllow") === "always";
 const log = JSON.parse(localStorage.getItem("sourceHubLog") || "[]");
 const memory = JSON.parse(localStorage.getItem("sourceHubMemory") || "[]");
-const fleet = [["SEVZ","sevz","SEVZ.apk"],["SourceBots","sourcebots","SourceBots.apk"],["Great Source AI","great-source-ai","GreatSourceAI.apk"],["Source Music","source-music","SourceMusic.apk"]];
+const fleet = [
+  ["SEVZ","sevz","com.sourceai.sevz","1ofJJIazb_b6M4PoHK7Ef7Nc5B9yDApeL"],
+  ["SourceBots","sourcebots","com.sourcebots.app","1zuGReDKbELJokze8cIaLySyPcE-912O0"],
+  ["Great Source AI","great-source-ai","com.unfiltered.chat","1tPgsvmLrEdqDdj3dl8gJDbVjef_535n7"]
+];
 
 let platform = null;
 function storageAdapter() {
@@ -275,18 +279,20 @@ function gh(method, path, body) {
   try { return JSON.parse(Hub.github(method, path, token(), body || "")); } catch (e) { return null; }
 }
 function payload(data) { try { return data && data.body ? JSON.parse(data.body) : null; } catch (e) { return null; } }
-function putText(path, text, message) {
-  const got = gh("GET", "/repos/toniruffin27-wq/Source-Hub/contents/" + path, "");
+function putRepo(repo, path, text, message) {
+  const base = "/repos/toniruffin27-wq/" + repo + "/contents/" + path;
+  const got = gh("GET", base, "");
   const file = got && got.ok ? payload(got) : null;
   const body = { message:message, content:b64(text) };
   if (file && file.sha) body.sha = file.sha;
-  const put = gh("PUT", "/repos/toniruffin27-wq/Source-Hub/contents/" + path, JSON.stringify(body));
+  const put = gh("PUT", base, JSON.stringify(body));
   return !!(put && put.ok);
 }
-function dispatch(action, app, request) {
-  return gh("POST", "/repos/toniruffin27-wq/Source-Hub/actions/workflows/blank.yml/dispatches", JSON.stringify({ ref:"main", inputs:{ action:action, app:app || "", "new-app-name":"", request:request || "" } }));
+function putText(path, text, message) { return putRepo("Source-Hub", path, text, message); }
+function dispatch(repo) {
+  return gh("POST", "/repos/toniruffin27-wq/" + repo + "/actions/workflows/build.yml/dispatches", JSON.stringify({ ref:"main" }));
 }
-function issue(title, text) { return gh("POST", "/repos/toniruffin27-wq/Source-Hub/issues", JSON.stringify({ title:title, body:text })); }
+function issue(repo, title, text) { return gh("POST", "/repos/toniruffin27-wq/" + repo + "/issues", JSON.stringify({ title:title, body:text })); }
 function approve(label, fn) {
   if (always) { fn(); return; }
   pending = fn;
@@ -300,12 +306,14 @@ function act(kind, name, id, text) {
   if (held) { say("Take control / Take over is still on. Say resume when that step is done."); return; }
   if (!token()) { say("Open Settings and save the GitHub token."); showSettings(); return; }
   approve(kind + " " + name, function() {
-    const ok = putText("orders/" + id + "-" + kind + ".md", name + "\n\n" + text + "\n", kind + " " + name);
+    const seen = gh("GET", "/repos/toniruffin27-wq/" + id, "");
+    if (!seen || !seen.ok) { say(name + " did not answer. The token has to be allowed to see the private repository toniruffin27-wq/" + id + "."); return; }
+    const ok = putRepo(id, "orders/" + kind + ".md", name + "\n\n" + text + "\n", kind + " " + name);
     if (!ok) { say("GitHub did not take that."); return; }
-    issue(kind + " " + name, text);
-    dispatch(kind === "change" ? "upgrade" : "fix", name, text);
+    issue(id, kind + " " + name, text);
+    const run = dispatch(id);
     setOpen(open + 1);
-    say(name + " has it. The check is running.");
+    say(run && run.ok ? (name + " is building from its own repository.") : (name + " has the order in its own repository. Its build did not start."));
   });
 }
 function reply(text) {
@@ -313,9 +321,10 @@ function reply(text) {
   if (t === "yes" && pending) { document.getElementById("allowOnce") && document.getElementById("allowOnce").click(); return; }
   let hit = null;
   fleet.forEach(function(item){ if (t.indexOf(item[0].toLowerCase()) !== -1) hit = item; });
-  if (t.indexOf("install") !== -1 && hit) { openApk(hit[2], hit[0]); say("Opening " + hit[0] + "."); return; }
-  if ((t.indexOf("fix") !== -1 || t.indexOf("heal") !== -1 || t.indexOf("change") !== -1) && hit) {
-    act(t.indexOf("change") !== -1 ? "change" : "fix", hit[0], hit[1], text);
+  if (t.indexOf("install") !== -1 && hit) { openApp(hit); return; }
+  if ((t.indexOf("fix") !== -1 || t.indexOf("heal") !== -1 || t.indexOf("change") !== -1 || t.indexOf("upgrade") !== -1) && hit) {
+    const kind = t.indexOf("upgrade") !== -1 ? "upgrade" : (t.indexOf("change") !== -1 ? "change" : "fix");
+    act(kind, hit[0], hit[1], text);
     return;
   }
   if (t.indexOf("self-heal") !== -1 || t === "heal") {
@@ -360,7 +369,7 @@ function showPast() {
   showSheet(html || "<h2>Past messages</h2><p>None yet.</p>");
 }
 function showTasks() {
-  let html = "<h2>Tasks</h2><p>Search</p><input class='field' id='search' placeholder='Agents' /><div id='found'></div><p>Persistent cloud computer. Coding agents hand work across SEVZ, SourceBots, Great Source AI, and Source Music. Connected apps go through GitHub. Take over, then resume. Routines and Memory stay in the repository. Samsung Tab 11.</p><div class='row'><button class='act' id='healAll' type='button'>Self-heal</button><button class='act' id='createOpen' type='button'>Create</button><button class='act' id='openComputer' type='button'>Computer</button><button class='act' id='openAgents' type='button'>Handoff</button><button class='act' id='openConnect' type='button'>Connectors</button><button class='act' id='openCart' type='button'>Cart</button><button class='act' id='openRoutines' type='button'>Routines</button></div>";
+  let html = "<h2>Tasks</h2><p>Search</p><input class='field' id='search' placeholder='Agents' /><div id='found'></div><p>Persistent cloud computer. Coding agents hand work across SEVZ, SourceBots, Great Source AI, and Source Music. Connected apps go through GitHub. The real apps are separate repositories: toniruffin27-wq/sevz, toniruffin27-wq/sourcebots, and toniruffin27-wq/great-source-ai. Source Music has no repository yet. Take over, then resume. Routines and Memory stay in the repository. Samsung Tab 11.</p><div class='row'><button class='act' id='healAll' type='button'>Self-heal</button><button class='act' id='upgradeAll' type='button'>Upgrade</button><button class='act' id='createOpen' type='button'>Create</button><button class='act' id='openComputer' type='button'>Computer</button><button class='act' id='openAgents' type='button'>Handoff</button><button class='act' id='openConnect' type='button'>Connectors</button><button class='act' id='openCart' type='button'>Cart</button><button class='act' id='openRoutines' type='button'>Routines</button></div>";
   showSheet(html);
   function paint() {
     const q = document.getElementById("search").value.trim().toLowerCase();
@@ -372,11 +381,11 @@ function showTasks() {
       row.className = "row";
       const name = document.createElement("p");
       name.textContent = item[0];
-      [["Change","change"],["Fix","fix"],["Install","install"]].forEach(function(pair) {
+      [["Change","change"],["Upgrade","upgrade"],["Fix","fix"],["Install","install"]].forEach(function(pair) {
         const b = document.createElement("button");
         b.className = "act"; b.type = "button"; b.textContent = pair[0];
         b.onclick = function() {
-          if (pair[1] === "install") { openApk(item[2], item[0]); say("Opening " + item[0] + "."); }
+          if (pair[1] === "install") openApp(item);
           else act(pair[1], item[0], item[1], document.getElementById("ask").value.trim() || pair[0] + " " + item[0]);
         };
         row.appendChild(b);
@@ -387,6 +396,7 @@ function showTasks() {
   document.getElementById("search").oninput = paint;
   paint();
   document.getElementById("healAll").onclick = function(){ fleet.forEach(function(item){ act("heal", item[0], item[1], "Self-heal. Correct issues before hand-over."); }); };
+  document.getElementById("upgradeAll").onclick = function(){ fleet.forEach(function(item){ act("upgrade", item[0], item[1], "Upgrade " + item[0] + " from its own repository."); }); };
   document.getElementById("openComputer").onclick = showComputer;
   document.getElementById("openAgents").onclick = showAgents;
   document.getElementById("openConnect").onclick = showConnectors;
@@ -400,10 +410,13 @@ function showTasks() {
       if (name.length < 2 || desc.length < 2) { say("Name it and describe it."); return; }
       const id = name.toLowerCase().replace(/[^a-z0-9]+/g,"-");
       approve("Create " + name, function() {
-        putText("created/" + id + "/README.md", "# " + name + "\n\n" + desc + "\n", "Create " + name);
-        dispatch("create-new-app", name, desc);
+        const made = gh("POST", "/user/repos", JSON.stringify({ name:id, description:desc, private:true, auto_init:true }));
+        const seen = gh("GET", "/repos/toniruffin27-wq/" + id, "");
+        if ((!made || !made.ok) && (!seen || !seen.ok)) { say("GitHub did not create " + id + "."); return; }
+        putRepo(id, "README.md", "# " + name + "\n\n" + desc + "\n\nPackage stays separate from the other apps.\n", "Create " + name);
+        dispatch(id);
         setOpen(open + 1);
-        say(name + " is in the repository.");
+        say(name + " is its own repository, toniruffin27-wq/" + id + ".");
       });
     };
   };
@@ -421,11 +434,20 @@ function showSettings() {
     document.getElementById("saveToken").click();
     const user = gh("GET", "/user", "");
     const who = user && user.ok ? payload(user) : null;
-    document.getElementById("account").textContent = who && who.login ? ("Connected as " + who.login) : "GitHub did not accept that token.";
+    const lines = fleet.map(function(item) {
+      const seen = gh("GET", "/repos/toniruffin27-wq/" + item[1], "");
+      return item[0] + (seen && seen.ok ? " reachable" : " not reachable");
+    });
+    document.getElementById("account").textContent = who && who.login ? ("Connected as " + who.login + ". " + lines.join(". ") + ".") : "GitHub did not accept that token.";
   };
 }
-function openApk(file) {
-  if (window.Hub) Hub.open("https://cdn.jsdelivr.net/gh/toniruffin27-wq/Source-Hub@main/download/" + file);
+function openApp(item) {
+  if (!token()) { say("Open Settings and save the GitHub token."); showSettings(); return; }
+  approve("Install " + item[0], function() {
+    const url = "https://drive.google.com/uc?export=download&id=" + item[3];
+    if (window.Hub && Hub.open) Hub.open(url);
+    say("Opening " + item[0] + " from Drive. Confirm the install on the tablet. Changes still go to toniruffin27-wq/" + item[1] + ".");
+  });
 }
 let held = false;
 function hold(title, text) {

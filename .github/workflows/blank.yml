@@ -108,7 +108,11 @@ jobs:
               "Auto Review" \
               "grouped by store" \
               "Handoff" \
-              "rate limit"
+              "rate limit" \
+              "toniruffin27-wq/sevz" \
+              "toniruffin27-wq/sourcebots" \
+              "toniruffin27-wq/great-source-ai" \
+              "drive.google.com"
             do
               grep -q "$needle" "$html" || { echo "::error::Pass $pass missing $needle"; exit 1; }
             done
@@ -146,6 +150,7 @@ jobs:
             grep -q "public void contact" "$java"
             grep -q "public void share" "$java"
             grep -q "public String where" "$java"
+            grep -q "drive.google.com" "$java"
             grep -q "public String tailscale" "$java"
             test -s app/src/main/assets/www/platform.js
             test -s tools/check-platform.mjs

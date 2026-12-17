@@ -2,7 +2,7 @@
 
 Lock code: 0110.
 
-Source Hub is the tablet app. Eve, SEVZ, SourceBots, Great Source AI, and Source Music each have a screen on that tablet. Work is saved on the tablet and, when you have saved a GitHub token, in the Source-Hub repository.
+Source Hub is the tablet app. Eve stays in Source Hub. SEVZ, SourceBots, and Great Source AI are separate private repositories. Source Music is listed, and it does not have a repository yet. Work for those three apps is written into their own repositories when a GitHub token is saved. Source Hub's own notes stay in Source-Hub.
 
 Open Tasks for Computer, Handoff, Connectors, Cart, and Routines. Open List for the long description. The Check button runs every control three times. Unlocking the tablet does the same check.
 
@@ -22,8 +22,11 @@ The computer is this tablet, not a remote virtual machine.
 
 - Handoff sends the note to the agent you name: Eve, SEVZ, SourceBots, Great Source AI, or Source Music.
 - Team messages can be acknowledged. An acknowledgement wakes that agent.
-- Coding task files a GitHub issue on toniruffin27-wq/Source-Hub when the token is saved. Track pull request records the number and state, including merged, and can wake a routine named `github:merged`.
-- Fix, Change, Install, Create, and Self-heal still run through GitHub Actions, the same as before.
+- Coding task files a GitHub issue on the repository you name. If you do not name one, it uses toniruffin27-wq/Source-Hub. Track pull request records the number and state, including merged, and can wake a routine named `github:merged`.
+- Change, Upgrade, Fix, and Self-heal write the order into that app's own repository (toniruffin27-wq/sevz, toniruffin27-wq/sourcebots, or toniruffin27-wq/great-source-ai) and start that repository's build. Nothing is installed until you confirm.
+- Install opens the real copy in Drive and hands it to the tablet installer after you allow it. SEVZ is com.sourceai.sevz, SourceBots is com.sourcebots.app, and Great Source AI is com.unfiltered.chat.
+- Create makes a new private repository under toniruffin27-wq. It does not put the new app inside Source-Hub.
+- Connect, in Settings, tells you whether each of those three repositories answered.
 
 ## 3. Connected apps
 
