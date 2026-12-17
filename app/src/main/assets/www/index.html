@@ -5,315 +5,133 @@
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Source Hub</title>
 <style>
-  :root { --ink:#1c1612; --paper:#f7f1ea; --gold:#9a6b1f; --peach:#c46a45; --mist:#5c5148; --muted:#6f6258; --line:#e0d4c6; --card:#efe6db; }
+  :root { --ink:#1c1612; --paper:#f7f1ea; --card:#efe6db; --gold:#9a6b1f; --peach:#c46a45; --mist:#5c5148; --muted:#6f6258; --line:#e0d4c6; }
   * { box-sizing:border-box; }
   html, body { margin:0; background:var(--paper); color:var(--ink); font-family:Georgia, "Times New Roman", serif; }
-  button, input { font:inherit; color:inherit; }
+  button, input, textarea { font:inherit; color:inherit; }
   button { cursor:pointer; }
   .hidden { display:none !important; }
-  .screen { min-height:100vh; padding:1.4rem 1.2rem 2.5rem; }
-  .orb { width:min(46vw, 15rem); height:min(46vw, 15rem); margin:0 auto; position:relative; }
-  .core { position:absolute; inset:0; border-radius:50%; overflow:hidden; background:#2a2118; }
-  .shimmer { position:absolute; inset:-20%; background:conic-gradient(from 0deg, #f6efe6, #c56b42, #8d6424, #e7c9a4, #f6efe6, #c56b42); animation:spin 9s linear infinite; }
-  .blob { position:absolute; border-radius:50%; filter:blur(8px); mix-blend-mode:screen; }
-  .a { width:78%; height:78%; left:6%; top:8%; background:#c56b42; animation:drift 4.8s ease-in-out infinite; }
-  .b { width:64%; height:64%; right:0; bottom:4%; background:#e2b15a; animation:drift2 6.2s ease-in-out infinite; }
-  .c { width:42%; height:42%; left:28%; top:30%; background:#fff6ea; opacity:.85; animation:drift3 3.6s ease-in-out infinite; }
-  .ring { position:absolute; inset:0; border-radius:50%; border:3px solid #8d6424; box-shadow:0 0 0 10px rgba(141,100,36,.14); pointer-events:none; }
-  @keyframes spin { to { transform:rotate(360deg); } }
-  @keyframes drift { 50% { transform:translate(18%, 14%) scale(1.15); } }
-  @keyframes drift2 { 50% { transform:translate(-16%, -10%) scale(.82); } }
-  @keyframes drift3 { 50% { transform:translate(-8%, 16%) scale(1.2); } }
-  h1 { font-weight:500; font-size:2.4rem; margin:.2rem 0; }
-  h2 { font-weight:500; font-size:1.25rem; margin:.1rem 0 .35rem; }
+  .screen { min-height:100vh; padding:1.3rem 1.1rem 6rem; }
+  .wrap { width:min(760px,100%); margin:0 auto; }
+  .orb { width:7.5rem; height:7.5rem; margin:0 auto; position:relative; }
+  .core { position:absolute; inset:0; border-radius:50%; overflow:hidden; background:#1c1612; }
+  .blob { position:absolute; border-radius:50%; filter:blur(5px); }
+  .a { width:88%; height:88%; left:0; top:0; background:#c46a45; animation:pa 4.2s ease-in-out infinite; }
+  .b { width:88%; height:88%; right:0; bottom:0; background:#9a6b1f; animation:pb 5.6s ease-in-out infinite; }
+  .c { width:55%; height:55%; left:20%; top:18%; background:#f7f1ea; animation:pc 3.4s ease-in-out infinite; }
+  .ring { position:absolute; inset:0; border-radius:50%; border:2px solid #9a6b1f; box-shadow:0 0 0 8px rgba(154,107,31,.16); pointer-events:none; }
+  @keyframes pa { 50% { transform:translate(30%,24%) scale(1.15); } }
+  @keyframes pb { 50% { transform:translate(-16%,28%) scale(.82); } }
+  @keyframes pc { 50% { transform:translate(-8%,-10%) scale(1.05); } }
   p { color:var(--mist); line-height:1.45; }
   .center { text-align:center; }
-  .dots { display:flex; gap:.7rem; justify-content:center; margin:.4rem 0 1rem; }
+  .dots { display:flex; gap:.7rem; justify-content:center; margin:.8rem 0; }
   .dot { width:.75rem; height:.75rem; border-radius:50%; border:1px solid var(--gold); }
   .dot.on { background:var(--gold); }
-  .pad { width:min(22rem, 100%); margin:0 auto; display:grid; grid-template-columns:repeat(3, 1fr); gap:.55rem; }
-  .pad button, .row button { border:1px solid var(--line); background:var(--card); border-radius:999px; min-height:3rem; font-family:sans-serif; font-size:.92rem; }
-  .pad button:active, .row button:active { background:#f0e2d2; }
-  .err { min-height:1.3rem; color:var(--peach); text-align:center; font-family:sans-serif; }
-  .layout { width:min(980px, 100%); margin:0 auto; display:grid; grid-template-columns:16rem 1fr; gap:1.4rem; align-items:start; }
-  .cards { display:grid; grid-template-columns:1fr 1fr; gap:.7rem; }
-  .card, .panel { background:var(--card); border:1px solid var(--line); border-radius:1.1rem; padding:.9rem 1rem; margin-top:.7rem; }
-  .card p, .panel p { margin:.2rem 0 .7rem; font-family:sans-serif; font-size:.92rem; }
-  .row { display:flex; flex-wrap:wrap; gap:.4rem; }
-  .row button { padding:.35rem .8rem; }
-  .ask, .token { width:100%; border:1px solid var(--line); background:#fff; border-radius:.8rem; padding:.7rem .8rem; font-family:sans-serif; }
+  .pad { width:min(22rem,100%); margin:0 auto; display:grid; grid-template-columns:repeat(3,1fr); gap:.55rem; }
+  .pad button, .act { border:1px solid var(--line); background:var(--card); border-radius:999px; min-height:3rem; font-family:sans-serif; font-size:.95rem; }
+  .pad button { font-size:1.05rem; }
+  .primary { background:var(--gold); color:var(--paper); border-color:var(--gold); }
+  .act:disabled { opacity:.45; }
+  .field, .ask { width:100%; border:1px solid var(--line); background:#fff; border-radius:999px; min-height:3rem; padding:.6rem 1rem; font-family:sans-serif; }
+  .ask { border-radius:1.2rem; min-height:5.5rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:1.25rem; padding:.9rem 1rem; margin-top:.7rem; }
+  .row { display:flex; flex-wrap:wrap; gap:.4rem; margin-top:.55rem; }
+  .err { min-height:1.2rem; color:var(--peach); text-align:center; font-family:sans-serif; }
   .status { font-family:sans-serif; color:var(--ink); min-height:1.3rem; }
-  pre { white-space:pre-wrap; word-break:break-word; background:#1c1612; color:#f6efe6; border-radius:.8rem; padding:.8rem; font-size:.75rem; line-height:1.4; overflow:auto; }
-  .file h3 { font-family:sans-serif; font-size:.95rem; margin:0 0 .4rem; }
-  @media (max-width:760px) { .layout, .cards { grid-template-columns:1fr; } }
+  .top { display:flex; justify-content:space-between; align-items:center; gap:.6rem; }
 </style>
 </head>
 <body>
 <section class="screen" id="lock">
-  <div class="orb"><div class="core"><div class="shimmer"></div><span class="blob a"></span><span class="blob b"></span><span class="blob c"></span></div><div class="ring"></div></div>
-  <h1 class="center">Source Hub</h1>
-  <p class="center">Enter the code.</p>
-  <div class="dots" id="dots"></div>
-  <p class="err" id="err"></p>
-  <div class="pad" id="pad"></div>
+  <div class="wrap">
+    <div class="orb" id="plasma"><div class="core"><span class="blob a"></span><span class="blob b"></span><span class="blob c"></span></div><div class="ring"></div></div>
+    <p class="center">The ring stays whole. Enter the code.</p>
+    <div class="dots" id="dots"></div>
+    <p class="err" id="err"></p>
+    <div class="pad" id="pad"></div>
+  </div>
 </section>
 <section class="screen hidden" id="deck">
-  <div class="layout">
-    <div>
-      <div class="orb"><div class="core"><div class="shimmer"></div><span class="blob a"></span><span class="blob b"></span><span class="blob c"></span></div><div class="ring"></div></div>
-      <p class="center">The ring stays whole. The plasma inside keeps moving.</p>
+  <div class="wrap">
+    <div class="top">
+      <div class="orb"><div class="core"><span class="blob a"></span><span class="blob b"></span><span class="blob c"></span></div><div class="ring"></div></div>
+      <button class="act" id="settingsBtn" type="button">Settings</button>
     </div>
-    <div>
-      <h1>Source Hub</h1>
-      <p>It does what you type. SEVZ, SourceBots, Great Source AI, and Source Music sit on this deck. Check, upgrade, fix, and create go through GitHub. A build is not handed over until it passes.</p>
-      <div class="panel" style="margin-top:0">
-        <h2>The whole set</h2>
-        <div class="row">
-          <button type="button" id="buildAll">Build all</button>
-          <button type="button" id="upgradeAll">Upgrade all</button>
-          <button type="button" id="checkOnly">Check only</button>
-          <button type="button" id="install">Install newest</button>
-          <button type="button" id="settingsBtn">Settings</button>
-        </div>
+    <p>The ring stays whole. Search the fleet, type what you want done, then Change, Fix, or Install.</p>
+    <label class="status">Search
+      <input class="field" id="search" placeholder="Apps, versions, notes" />
+    </label>
+    <div id="apps"></div>
+    <div class="card">
+      <p>What should Source Hub do?</p>
+      <textarea class="ask" id="ask" placeholder="Describe the change in full."></textarea>
+      <p class="status" id="status"></p>
+    </div>
+    <div class="card">
+      <p>Create an app. Give it a name and a full description.</p>
+      <input class="field" id="newName" placeholder="Name" />
+      <textarea class="ask" id="newDesc" placeholder="What it is, who it is for, and what it must do." style="margin-top:.5rem"></textarea>
+      <div class="row"><button class="act primary" id="create" type="button">Create</button></div>
+    </div>
+    <div class="card hidden" id="settings">
+      <p>Settings</p>
+      <p>GitHub token. Source Hub uses it only when you ask, to read the repository and change the apps that live in it.</p>
+      <input class="field" id="token" type="password" placeholder="github_pat_..." />
+      <input class="field" id="email" type="email" placeholder="Email for the manual" style="margin-top:.45rem" />
+      <div class="row">
+        <button class="act primary" id="saveToken" type="button">Save</button>
+        <button class="act" id="connect" type="button">Connect</button>
       </div>
-      <div class="cards" id="apps"></div>
-      <div class="panel">
-        <h2>Tell Source Hub</h2>
-        <input class="ask" id="ask" placeholder="What do you want done?" />
-        <div class="row" style="margin-top:.55rem"><button type="button" id="send">Send</button></div>
-        <p class="status" id="status"></p>
-      </div>
-      <div class="panel hidden" id="settings">
-        <h2>GitHub token</h2>
-        <p>Paste the token here. It stays on this tablet and is what the hub uses to talk to GitHub.</p>
-        <input class="token" id="token" type="password" placeholder="github_pat_..." />
-        <div class="row" style="margin-top:.55rem"><button type="button" id="saveToken">Save token</button></div>
-      </div>
-      <div class="panel">
-        <h2>Create an app</h2>
-        <input class="ask" id="newName" placeholder="Name of the new app" />
-        <div class="row" style="margin-top:.55rem"><button type="button" id="create">Create</button></div>
-      </div>
-
-      <div class="panel">
-        <h2>Original fleet</h2>
-        <p>SEVZ 0.1.29, com.sourceai.sevz. Voice-first control of the tablet. Live transcript, spoken delete, Home, Drive, and memory. Autonomous watch is an add-on. The ring stays whole.</p>
-        <p>SourceBots 0.8.12, com.sourcebots.app. Builds and installs apps, then stays in the loop until the build is actually clean. Nothing is handed over until every check passes.</p>
-        <p>Great Source AI 1.0.16, com.unfiltered.chat. Research atelier: memory, files, and a handoff that does not ask twice. Source Hub uses that same paper, gold, and peach. The clouds and the sun stay on Great Source AI.</p>
-        <p>Source Music 0.2.0, com.source.music. Three-source player. Same color language, its own layout.</p>
-      </div>
-      <div class="panel">
-        <h2>Gradle and the workflows</h2>
-        <p>settings.gradle, build.gradle, app/build.gradle, gradle.properties, the hub workflow, and the self-healing workflow for SEVZ, SourceBots, Great Source AI, and Source Music.</p>
-        <div class="file"><h3>settings.gradle</h3><pre>pluginManagement {
-    repositories {
-        google()
-        mavenCentral()
-        gradlePluginPortal()
-    }
-}
-dependencyResolutionManagement {
-    repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
-    repositories {
-        google()
-        mavenCentral()
-    }
-}
-rootProject.name = "SourceHub"
-include ":app"</pre></div>
-        <div class="file"><h3>build.gradle</h3><pre>plugins {
-    id "com.android.application" version "8.5.2" apply false
-}</pre></div>
-        <div class="file"><h3>app/build.gradle</h3><pre>plugins {
-    id "com.android.application"
-}
-
-android {
-    namespace "com.source.hub"
-    compileSdk 34
-
-    defaultConfig {
-        applicationId "com.source.hub"
-        minSdk 24
-        targetSdk 34
-        versionCode 6
-        versionName "0.4.0"
-    }
-
-    signingConfigs {
-        debug {
-            v1SigningEnabled true
-            v2SigningEnabled true
-        }
-    }
-
-    compileOptions {
-        sourceCompatibility JavaVersion.VERSION_17
-        targetCompatibility JavaVersion.VERSION_17
-    }
-}</pre></div>
-        <div class="file"><h3>gradle.properties</h3><pre>android.useAndroidX=true
-org.gradle.jvmargs=-Xmx2g</pre></div>
-        <div class="file"><h3>.github/workflows/blank.yml</h3><pre>name: Source Hub
-
-on:
-  push:
-    branches: [main]
-  workflow_dispatch:
-    inputs:
-      action:
-        description: What to do
-        required: true
-        default: build-all
-        type: choice
-        options:
-          - build-all
-          - upgrade-all
-          - create-new-app
-          - check-only
-          - check
-          - upgrade
-          - fix
-      app:
-        description: Which app
-        required: false
-        type: string
-      new-app-name:
-        description: Name of the new app
-        required: false
-        type: string
-      request:
-        description: What you asked Source Hub to do
-        required: false
-        type: string
-
-jobs:
-  apk:
-    name: Build Source Hub APK
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Record the request
-        run: echo "Source Hub recorded the request"
-      - uses: actions/setup-java@v4
-        with:
-          distribution: temurin
-          java-version: "17"
-      - uses: android-actions/setup-android@v4
-      - uses: gradle/actions/setup-gradle@v4
-        with:
-          gradle-version: "8.9"
-      - name: Build the APK
-        run: gradle assembleDebug --no-daemon --stacktrace
-      - uses: actions/upload-artifact@v4
-        with:
-          name: SourceHub
-          path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error</pre></div>
-        <div class="file"><h3>source-hub.yml</h3><pre>name: Source Hub
-
-on:
-  push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
-  workflow_dispatch:
-    inputs:
-      action:
-        description: "What to do"
-        required: true
-        default: "build-all"
-        type: choice
-        options:
-          - build-all
-          - upgrade-all
-          - create-new-app
-          - check-only
-      new-app-name:
-        description: "Name of new app to create"
-        required: false
-        type: string
-
-jobs:
-  build-and-check:
-    name: Build and full-check
-    runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        app: [sevz, sourcebots, great-source-ai, source-music]
-    steps:
-      - name: Checkout the app
-        uses: actions/checkout@v4
-        with:
-          repository: toniruffin27-wq/${{ matrix.app }}
-          path: apps/${{ matrix.app }}
-          persist-credentials: false
-      - name: Build until it passes
-        working-directory: apps/${{ matrix.app }}
-        if: github.event.inputs.action != 'check-only'
-        run: |
-          set -euo pipefail
-          MAX_ATTEMPTS=5
-          ATTEMPT=1
-          BUILT=0
-          while [ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]; do
-            echo "=== Build attempt $ATTEMPT/$MAX_ATTEMPTS ==="
-            if [ -f "./gradlew" ]; then
-              chmod +x ./gradlew
-              if ./gradlew assembleRelease --stacktrace --no-daemon; then BUILT=1; break; fi
-            elif [ -f "./build.sh" ]; then
-              if bash ./build.sh; then BUILT=1; break; fi
-            else
-              echo "No ./gradlew or ./build.sh"
-              exit 1
-            fi
-            ATTEMPT=$((ATTEMPT + 1))
-          done
-          if [ "$BUILT" -ne 1 ]; then echo "Build failed after $MAX_ATTEMPTS attempts"; exit 1; fi
-          if [ -d tests ]; then
-            for script in tests/run*.sh; do
-              [ -f "$script" ] && bash "$script"
-            done
-          fi
-          echo "Build + tests passed"</pre></div>
-      </div>
+      <p class="status" id="account"></p>
     </div>
   </div>
 </section>
 <script>
-const apps = [
-  ["SEVZ", "The living mark. He is autonomous. Check, upgrade, fix, or install him from here.", "SEVZ.apk"],
-  ["SourceBots", "Builds and checks, and does not hand work over until it passes.", "SourceBots.apk"],
-  ["Great Source AI", "The warm deck this hub matches.", "GreatSourceAI.apk"],
-  ["Source Music", "The music app on the same deck.", "SourceMusic.apk"]
+const fleet = [
+  ["SEVZ", "sevz", "SEVZ.apk", "Voice-first control. 0.1.29. com.sourceai.sevz"],
+  ["SourceBots", "sourcebots", "SourceBots.apk", "Builds until the check is clean. 0.8.12. com.sourcebots.app"],
+  ["Great Source AI", "great-source-ai", "GreatSourceAI.apk", "Research atelier. 1.0.16. com.unfiltered.chat"],
+  ["Source Music", "source-music", "SourceMusic.apk", "Three-source player. 0.2.0. com.source.music"]
 ];
+const made = JSON.parse(localStorage.getItem("sourceHubMade") || "[]");
 const box = document.getElementById("apps");
-apps.forEach(([name, line, file]) => {
-  const card = document.createElement("article");
-  card.className = "card";
-  card.innerHTML = "<h2></h2><p></p><div class=\"row\"></div>";
-  card.querySelector("h2").textContent = name;
-  card.querySelector("p").textContent = line;
-  const row = card.querySelector(".row");
-  [["Check", "check"], ["Upgrade", "upgrade"], ["Fix", "fix"]].forEach(([label, action]) => {
-    const b = document.createElement("button");
-    b.type = "button";
-    b.textContent = label;
-    b.onclick = () => dispatch(action, name, "", label + " " + name);
-    row.appendChild(b);
+function draw() {
+  const q = document.getElementById("search").value.trim().toLowerCase();
+  box.innerHTML = "";
+  fleet.concat(made).forEach(function(item) {
+    const hay = (item[0] + " " + item[3]).toLowerCase();
+    if (q && hay.indexOf(q) === -1) return;
+    const card = document.createElement("article");
+    card.className = "card";
+    const title = document.createElement("p");
+    title.style.color = "var(--ink)";
+    title.textContent = item[0];
+    const blurb = document.createElement("p");
+    blurb.textContent = item[3];
+    const row = document.createElement("div");
+    row.className = "row";
+    [["Change", "change"], ["Fix", "fix"], ["Install", "install"]].forEach(function(pair) {
+      const b = document.createElement("button");
+      b.className = "act" + (pair[1] === "install" ? "" : "");
+      b.type = "button";
+      b.textContent = pair[0];
+      b.onclick = function() {
+        if (pair[1] === "install") openApk(item[2], item[0]);
+        else order(pair[1], item[0], item[1]);
+      };
+      row.appendChild(b);
+    });
+    card.appendChild(title); card.appendChild(blurb); card.appendChild(row);
+    box.appendChild(card);
   });
-  const install = document.createElement("button");
-  install.type = "button";
-  install.textContent = "Install";
-  install.onclick = () => openApk(file, name);
-  row.appendChild(install);
-  box.appendChild(card);
-});
+}
+document.getElementById("search").oninput = draw;
+draw();
 let code = "";
 const dots = document.getElementById("dots");
 for (let i = 0; i < 4; i++) dots.appendChild(Object.assign(document.createElement("span"), {className:"dot"}));
-function paint() { [...dots.children].forEach((d,i) => d.className = "dot" + (i < code.length ? " on" : "")); }
+function paint() { [...dots.children].forEach(function(d,i){ d.className = "dot" + (i < code.length ? " on" : ""); }); }
 function press(k) {
   document.getElementById("err").textContent = "";
   if (k === "del") { code = code.slice(0,-1); paint(); return; }
@@ -327,53 +145,99 @@ function press(k) {
   code = ""; paint();
   document.getElementById("err").textContent = "That code does not open the hub.";
 }
-["1","2","3","4","5","6","7","8","9","","0","del"].forEach((k) => {
+["1","2","3","4","5","6","7","8","9","","0","del"].forEach(function(k){
   const b = document.createElement("button");
   b.type = "button";
   b.textContent = k === "del" ? "\u232b" : k;
-  if (!k) b.disabled = true; else b.onclick = () => press(k);
+  if (!k) b.disabled = true; else b.onclick = function(){ press(k); };
   document.getElementById("pad").appendChild(b);
 });
 const saved = localStorage.getItem("sourceHubToken") || "";
 if (saved) document.getElementById("token").value = saved;
-document.getElementById("settingsBtn").onclick = () => document.getElementById("settings").classList.toggle("hidden");
-document.getElementById("saveToken").onclick = () => {
+const savedMail = localStorage.getItem("sourceHubEmail") || "";
+if (savedMail) document.getElementById("email").value = savedMail;
+document.getElementById("settingsBtn").onclick = function(){ document.getElementById("settings").classList.toggle("hidden"); };
+document.getElementById("saveToken").onclick = function(){
   localStorage.setItem("sourceHubToken", document.getElementById("token").value.trim());
-  say("Token saved on this tablet.");
+  localStorage.setItem("sourceHubEmail", document.getElementById("email").value.trim());
+  say("Saved on this tablet.");
 };
-document.getElementById("buildAll").onclick = () => dispatch("build-all", "", "", "Build all");
-document.getElementById("upgradeAll").onclick = () => dispatch("upgrade-all", "", "", "Upgrade all");
-document.getElementById("checkOnly").onclick = () => dispatch("check-only", "", "", "Check only");
-document.getElementById("send").onclick = () => {
-  const text = document.getElementById("ask").value.trim();
-  if (!text) { say("Type what you want done."); return; }
-  dispatch("build-all", "", "", text);
-};
-document.getElementById("create").onclick = () => {
-  const name = document.getElementById("newName").value.trim();
-  if (!name) { say("Name the new app first."); return; }
-  dispatch("create-new-app", "", name, "Create " + name);
-};
-document.getElementById("install").onclick = () => openApk("SourceHub.apk", "Source Hub");
-function openApk(file, name) {
-  if (!window.Hub) { say("Install opens from the tablet app."); return; }
-  Hub.open("https://raw.githubusercontent.com/toniruffin27-wq/Source-Hub/main/download/" + file);
-  say("Opening " + name + ".");
-}
+document.getElementById("connect").onclick = connect;
+document.getElementById("create").onclick = createApp;
 function say(text) { document.getElementById("status").textContent = text; }
-function dispatch(action, app, newName, request) {
-  const token = (localStorage.getItem("sourceHubToken") || "").trim();
-  if (!token) { say("Open Settings and save your GitHub token first."); document.getElementById("settings").classList.remove("hidden"); return; }
-  if (!window.Hub) { say("GitHub runs from the tablet app."); return; }
-  say("Sending " + action + (app ? " for " + app : "") + "...");
-  const body = JSON.stringify({ ref:"main", inputs:{ action:action, app:app || "", "new-app-name": newName || "", request:request || "" } });
+function token() { return (localStorage.getItem("sourceHubToken") || "").trim(); }
+function b64(text) { return btoa(unescape(encodeURIComponent(text))); }
+function gh(method, path, body) {
+  if (!window.Hub) { say("GitHub runs from the tablet app."); return null; }
+  if (!token()) { say("Open Settings and save the GitHub token."); document.getElementById("settings").classList.remove("hidden"); return null; }
   let raw;
-  try { raw = Hub.github("POST", "/repos/toniruffin27-wq/Source-Hub/actions/workflows/blank.yml/dispatches", token, body); }
-  catch (e) { say("Could not reach GitHub."); return; }
-  let data = {};
-  try { data = JSON.parse(raw); } catch (e) { say("GitHub sent an unreadable answer."); return; }
-  if (data.ok) say("GitHub accepted " + action + (app ? " for " + app : "") + ".");
-  else say(data.error || ("GitHub said no (" + (data.code || "?") + "). Check the token."));
+  try { raw = Hub.github(method, path, token(), body || ""); }
+  catch (e) { say("Could not reach GitHub."); return null; }
+  try { return JSON.parse(raw); }
+  catch (e) { say("GitHub sent an unreadable answer."); return null; }
+}
+function payload(data) {
+  if (!data || !data.body) return null;
+  try { return JSON.parse(data.body); } catch (e) { return null; }
+}
+function putText(path, text, message) {
+  const got = gh("GET", "/repos/toniruffin27-wq/Source-Hub/contents/" + path, "");
+  const file = got && got.ok ? payload(got) : null;
+  const body = { message: message, content: b64(text) };
+  if (file && file.sha) body.sha = file.sha;
+  const put = gh("PUT", "/repos/toniruffin27-wq/Source-Hub/contents/" + path, JSON.stringify(body));
+  return put && put.ok;
+}
+function dispatch(action, app, name, request) {
+  const body = JSON.stringify({ ref:"main", inputs:{ action: action, app: app || "", "new-app-name": name || "", request: request || "" } });
+  return gh("POST", "/repos/toniruffin27-wq/Source-Hub/actions/workflows/blank.yml/dispatches", body);
+}
+function issue(title, text) {
+  return gh("POST", "/repos/toniruffin27-wq/Source-Hub/issues", JSON.stringify({ title: title, body: text }));
+}
+function order(action, name, id) {
+  const request = document.getElementById("ask").value.trim();
+  if (!request) { say("Type what you want done first."); return; }
+  say("Writing " + action + " for " + name + " into GitHub...");
+  const path = "orders/" + id + "-" + action + ".md";
+  const text = name + "\n\n" + action + "\n\n" + request + "\n";
+  if (!putText(path, text, action + " " + name)) { say("GitHub did not store that change. Check the token."); return; }
+  issue(action + " " + name, request);
+  const sent = dispatch(action === "change" ? "upgrade" : "fix", name, "", request);
+  say(sent && sent.ok ? (name + " is updated on GitHub. The check is running.") : (name + " is written on GitHub. The check did not start."));
+}
+function createApp() {
+  const name = document.getElementById("newName").value.trim();
+  const desc = document.getElementById("newDesc").value.trim();
+  if (name.length < 2 || desc.length < 2) { say("Name the app and describe it in full."); return; }
+  const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  say("Creating " + name + " on GitHub...");
+  const text = "# " + name + "\n\n" + desc + "\n";
+  if (!putText("created/" + id + "/README.md", text, "Create " + name)) { say("GitHub did not create that app. Check the token."); return; }
+  issue("Create " + name, desc);
+  dispatch("create-new-app", "", name, desc);
+  made.push([name, id, "", desc]);
+  localStorage.setItem("sourceHubMade", JSON.stringify(made));
+  document.getElementById("newName").value = "";
+  document.getElementById("newDesc").value = "";
+  draw();
+  say(name + " is in the repository.");
+}
+function connect() {
+  document.getElementById("saveToken").click();
+  const user = gh("GET", "/user", "");
+  if (!user || !user.ok) { document.getElementById("account").textContent = "GitHub did not accept that token."; return; }
+  const who = payload(user);
+  const repos = gh("GET", "/user/repos?per_page=100", "");
+  const list = repos && repos.ok ? payload(repos) : [];
+  const names = Array.isArray(list) ? list.map(function(r){ return r.name; }).join(", ") : "";
+  document.getElementById("account").textContent = "Connected as " + (who && who.login ? who.login : "GitHub") + ". Repository Source-Hub holds SEVZ, SourceBots, Great Source AI, and Source Music. " + (names ? ("Repos: " + names) : "");
+}
+function openApk(file, name) {
+  if (!file) { say(name + " is on the deck. It does not have an install file yet."); return; }
+  if (!window.Hub) { say("Install opens from the tablet app."); return; }
+  Hub.open("https://cdn.jsdelivr.net/gh/toniruffin27-wq/Source-Hub@main/download/" + file);
+  say("Opening " + name + ".");
 }
 </script>
 </body>
