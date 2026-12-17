@@ -75,9 +75,8 @@ jobs:
           grep -q "autonomous" sevz/src/main/assets/www/index.html
           grep -q 'class="sun"' greatsource/src/main/assets/www/index.html
           grep -q 'class="cloud' greatsource/src/main/assets/www/index.html
-          grep -q 'class="sun"' app/src/main/assets/www/index.html
-          grep -q 'class="cloud' app/src/main/assets/www/index.html
-          grep -q "plasma oscillates" app/src/main/assets/www/index.html
+          if grep -q 'class="sun"' app/src/main/assets/www/index.html; then echo "::error::Source Hub must not include the sun"; exit 1; fi
+          if grep -q 'class="cloud' app/src/main/assets/www/index.html; then echo "::error::Source Hub must not include clouds"; exit 1; fi
           test -f app/src/main/assets/www/files/settings.gradle
           test -f app/src/main/assets/www/files/build.gradle
           test -f app/src/main/assets/www/files/gradle.properties
