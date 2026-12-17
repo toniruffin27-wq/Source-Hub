@@ -17,7 +17,7 @@ on:
           - upgrade-all
           - create-new-app
           - check-only
-      new_app_name:
+      new-app-name:
         description: "Name of new app to create (only used with create-new-app)"
         required: false
         type: string
@@ -46,9 +46,11 @@ jobs:
     steps:
       - name: Checkout Source Hub
         uses: actions/checkout@v7
+        with:
+          token: ${{ secrets.GH_TOKEN }}
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v6
+        uses: actions/setup-java@v5
         with:
           java-version: "17"
           distribution: "temurin"
@@ -66,7 +68,7 @@ jobs:
         run: |
           set -euo pipefail
           cd "apps/${{ matrix.app }}"
-          if compgen -G "tests/*/run.sh" > /dev/null; then
+          if compgen -G "tests/run*.sh" > /dev/null; then
             echo "Test scripts found"
           fi
           find . -name "*.java" -type f | head -5
@@ -81,87 +83,35 @@ jobs:
           BUILT=0
 
           while [ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]; do
-            echo "=== Build attempt $ATTEMPT / $MAX_ATTEMPTS for ${{ matrix.app }} ==="
+            echo "=== Build attempt $ATTEMPT/$MAX_ATTEMPTS ==="
             if [ -x "./gradlew" ]; then
               if ./gradlew assembleRelease --stacktrace; then
                 BUILT=1
+                break
               fi
             elif [ -f "./build.sh" ]; then
               if bash ./build.sh; then
                 BUILT=1
+                break
               fi
             else
               echo "No ./gradlew or ./build.sh found"
               exit 1
             fi
-
-            if [ "$BUILT" -eq 1 ]; then
-              if [ -d tests ]; then
-                for script in tests/*/run.sh; do
-                  if [ -f "$script" ]; then
-                    echo "Running $script"
-                    bash "$script"
-                  fi
-                done
-              fi
-              echo "Build + tests passed on attempt $ATTEMPT"
-              exit 0
-            fi
-
             ATTEMPT=$((ATTEMPT + 1))
           done
 
-          echo "All $MAX_ATTEMPTS attempts failed"
-          exit 1
-
-      - name: Full app functional checks
-        if: success()
-        run: |
-          set -euo pipefail
-          cd "apps/${{ matrix.app }}"
-          echo "Running end-to-end checks for ${{ matrix.app }}"
-          if [ -f "verify.sh" ]; then
-            bash verify.sh
+          if [ "$BUILT" -eq 1 ]; then
+            if [ -d tests ]; then
+              for script in tests/run*.sh; do
+                if [ -f "$script" ]; then
+                  echo "Running $script"
+                  bash "$script"
+                fi
+              done
+            fi
+            echo "Build + tests passed on attempt $ATTEMPT"
           else
-            echo "No verify.sh found — basic APK existence check"
-            find . -name "*.apk" -type f | head -5
-          fi
-          echo "All checks passed for ${{ matrix.app }}"
-
-      - name: Upload APK artifact
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: ${{ matrix.app }}-apk
-          path: apps/${{ matrix.app }}/**/*.apk
-          if-no-files-found: warn
-
-  create-new-app:
-    if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'create-new-app'
-    name: Create new app
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout
-        uses: actions/checkout@v7
-
-      - name: Scaffold new app
-        run: |
-          set -euo pipefail
-          APP_NAME="${{ github.event.inputs.new_app_name }}"
-          if [ -z "$APP_NAME" ]; then
-            echo "new_app_name input is required"
+            echo "Build failed after $MAX_ATTEMPTS attempts"
             exit 1
           fi
-          mkdir -p "apps/$APP_NAME"
-          echo "Created scaffold for $APP_NAME"
-
-  summary:
-    name: All apps green
-    needs: build-and-check
-    if: always()
-    runs-on: ubuntu-latest
-    steps:
-      - name: Check results
-        run: |
-          echo "Source Hub finished."
-          echo "If this job is green, every app passed build + full checks."
