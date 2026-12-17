@@ -1,116 +1,27 @@
-name: Source Hub
+name: Build Source Hub
 
 on:
   push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
+    branches: [main]
   workflow_dispatch:
-    inputs:
-      action:
-        description: "What to do"
-        required: true
-        default: "build-all"
-        type: choice
-        options:
-          - build-all
-          - upgrade-all
-          - create-new-app
-          - check-only
-      new-app-name:
-        description: "Name of new app to create (only used with create-new-app)"
-        required: false
-        type: string
-
-defaults:
-  run:
-    shell: bash
-
-env:
-  RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
-  RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
-  RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
 
 jobs:
-  build-and-check:
-    name: Build & Full-Check ${{ matrix.app }}
+  apk:
     runs-on: ubuntu-latest
-    strategy:
-      fail-fast: false
-      matrix:
-        app:
-          - sevz
-          - sourcebots
-          - great-source-ai
-          - source-music
     steps:
-      - name: Checkout Source Hub
-        uses: actions/checkout@v7
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v5
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
         with:
+          distribution: temurin
           java-version: "17"
-          distribution: "temurin"
-
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-
-      - name: Checkout the specific app repo (private)
-        run: |
-          set -euo pipefail
-          mkdir -p apps
-          git -c http.extraHeader="AUTHORIZATION: bearer ${{ secrets.GH_TOKEN }}" clone --depth 1 "https://github.com/toniruffin27-wq/${{ matrix.app }}.git" "apps/${{ matrix.app }}"
-
-      - name: Pre-check that required source files exist
-        run: |
-          set -euo pipefail
-          cd "apps/${{ matrix.app }}"
-          if compgen -G "tests/run*.sh" > /dev/null; then
-            echo "Test scripts found"
-          fi
-          find . -name "*.java" -type f | head -n 5 || true
-
-      - name: Build the app (self-healing loop)
-        id: build
-        run: |
-          set -euo pipefail
-          cd "apps/${{ matrix.app }}"
-          MAX_ATTEMPTS=5
-          ATTEMPT=1
-          BUILT=0
-
-          while [ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]; do
-            echo "=== Build attempt $ATTEMPT/$MAX_ATTEMPTS ==="
-            if [ -f "./gradlew" ]; then
-              chmod +x ./gradlew 2>/dev/null || true
-              if ./gradlew assembleRelease --stacktrace; then
-                BUILT=1
-                break
-              fi
-            elif [ -f "./build.sh" ]; then
-              if bash ./build.sh; then
-                BUILT=1
-                break
-              fi
-            else
-              echo "No ./gradlew or ./build.sh found"
-              exit 1
-            fi
-            ATTEMPT=$((ATTEMPT + 1))
-          done
-
-          if [ "$BUILT" -eq 1 ]; then
-            if [ -d tests ]; then
-              for script in tests/run*.sh; do
-                if [ -f "$script" ]; then
-                  echo "Running $script"
-                  bash "$script"
-                fi
-              done
-            fi
-            echo "Build + tests passed on attempt $ATTEMPT"
-          else
-            echo "Build failed after $MAX_ATTEMPTS attempts"
-            exit 1
-          fi
+      - uses: android-actions/setup-android@v3
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+      - name: Build the APK
+        run: gradle assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: SourceHub
+          path: app/build/outputs/apk/debug/*.apk
+          if-no-files-found: error
