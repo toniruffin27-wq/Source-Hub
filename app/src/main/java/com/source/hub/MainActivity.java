@@ -32,7 +32,11 @@ public class MainActivity extends Activity {
     public class Hub {
         @JavascriptInterface
         public void open(String url) {
-            if (url == null || !url.startsWith("https://github.com/toniruffin27-wq/")) return;
+            if (url == null) return;
+            boolean allowed = url.startsWith("https://github.com/toniruffin27-wq/")
+                    || url.startsWith("https://raw.githubusercontent.com/toniruffin27-wq/")
+                    || url.startsWith("https://cdn.jsdelivr.net/gh/toniruffin27-wq/");
+            if (!allowed) return;
             final String target = url;
             runOnUiThread(() -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(target))));
         }

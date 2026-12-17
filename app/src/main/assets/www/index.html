@@ -5,9 +5,10 @@
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Source Hub</title>
 <style>
-  :root { --ink:#1c1612; --paper:#f6efe6; --gold:#8d6424; --peach:#c56b42; --mist:#5e534a; --line:#e3d5c6; --card:#fffaf4; }
+  :root { --ink:#1c1612; --paper:#f4e2cc; --gold:#8d6424; --peach:#c56b42; --mist:#6a5344; --line:#e4d0b8; --card:#fffaf4; }
   * { box-sizing:border-box; }
-  html, body { margin:0; background:var(--paper); color:var(--ink); font-family:Georgia, "Times New Roman", serif; }
+  html, body { margin:0; color:var(--ink); font-family:Georgia, "Times New Roman", serif; }
+  body { min-height:100vh; background: radial-gradient(900px 420px at 50% -8%, #f8e7cf 0%, rgba(248,231,207,0) 62%), linear-gradient(180deg, #f3d7b0 0%, #f7efe4 46%, #f4e2cc 100%); }
   button, input { font:inherit; color:inherit; }
   button { cursor:pointer; }
   .hidden { display:none !important; }
@@ -32,7 +33,7 @@
   .dot { width:.75rem; height:.75rem; border-radius:50%; border:1px solid var(--gold); }
   .dot.on { background:var(--gold); }
   .pad { width:min(22rem, 100%); margin:0 auto; display:grid; grid-template-columns:repeat(3, 1fr); gap:.55rem; }
-  .pad button, .row button { border:1px solid var(--line); background:#fffaf4; border-radius:999px; min-height:3rem; font-family:sans-serif; font-size:.92rem; }
+  .pad button, .row button { border:1px solid var(--line); background:var(--card); border-radius:999px; min-height:3rem; font-family:sans-serif; font-size:.92rem; }
   .pad button:active, .row button:active { background:#f0e2d2; }
   .err { min-height:1.3rem; color:var(--peach); text-align:center; font-family:sans-serif; }
   .layout { width:min(980px, 100%); margin:0 auto; display:grid; grid-template-columns:16rem 1fr; gap:1.4rem; align-items:start; }
@@ -128,8 +129,8 @@ android {
         applicationId "com.source.hub"
         minSdk 24
         targetSdk 34
-        versionCode 5
-        versionName "0.3.2"
+        versionCode 6
+        versionName "0.4.0"
     }
 
     signingConfigs {
@@ -275,13 +276,13 @@ jobs:
 </section>
 <script>
 const apps = [
-  ["SEVZ", "The living mark. Check it, upgrade it, or fix it from here."],
-  ["SourceBots", "Builds and checks, and does not hand work over until it passes."],
-  ["Great Source AI", "On this deck too. This hub stays warm, with very little blue."],
-  ["Source Music", "The music app on the same deck."]
+  ["SEVZ", "The living mark. He is autonomous. Check, upgrade, fix, or install him from here.", "SEVZ.apk"],
+  ["SourceBots", "Builds and checks, and does not hand work over until it passes.", "SourceBots.apk"],
+  ["Great Source AI", "The warm deck this hub matches.", "GreatSourceAI.apk"],
+  ["Source Music", "The music app on the same deck.", "SourceMusic.apk"]
 ];
 const box = document.getElementById("apps");
-apps.forEach(([name, line]) => {
+apps.forEach(([name, line, file]) => {
   const card = document.createElement("article");
   card.className = "card";
   card.innerHTML = "<h2></h2><p></p><div class=\"row\"></div>";
@@ -295,6 +296,11 @@ apps.forEach(([name, line]) => {
     b.onclick = () => dispatch(action, name, "", label + " " + name);
     row.appendChild(b);
   });
+  const install = document.createElement("button");
+  install.type = "button";
+  install.textContent = "Install";
+  install.onclick = () => openApk(file, name);
+  row.appendChild(install);
   box.appendChild(card);
 });
 let code = "";
@@ -341,11 +347,12 @@ document.getElementById("create").onclick = () => {
   if (!name) { say("Name the new app first."); return; }
   dispatch("create-new-app", "", name, "Create " + name);
 };
-document.getElementById("install").onclick = () => {
+document.getElementById("install").onclick = () => openApk("SourceHub.apk", "Source Hub");
+function openApk(file, name) {
   if (!window.Hub) { say("Install opens from the tablet app."); return; }
-  Hub.open("https://github.com/toniruffin27-wq/Source-Hub/releases/latest/download/SourceHub.apk");
-  say("Opening the newest install.");
-};
+  Hub.open("https://raw.githubusercontent.com/toniruffin27-wq/Source-Hub/main/download/" + file);
+  say("Opening " + name + ".");
+}
 function say(text) { document.getElementById("status").textContent = text; }
 function dispatch(action, app, newName, request) {
   const token = (localStorage.getItem("sourceHubToken") || "").trim();

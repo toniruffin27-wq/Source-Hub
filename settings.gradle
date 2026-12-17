@@ -14,3 +14,7 @@ dependencyResolutionManagement {
 }
 rootProject.name = "SourceHub"
 include ":app"
+include ":sevz"
+include ":sourcebots"
+include ":greatsource"
+include ":sourcemusic"
