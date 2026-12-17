@@ -38,6 +38,10 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
       - name: Self-heal Source Hub and every app in the repository
         run: |
           set -euo pipefail
@@ -98,7 +102,13 @@ jobs:
               "Terminal" \
               "Secure Form" \
               "CAPTCHA" \
-              "checkThree"
+              "checkThree" \
+              "SourcePlatform" \
+              "Do Not Call" \
+              "Auto Review" \
+              "grouped by store" \
+              "Handoff" \
+              "rate limit"
             do
               grep -q "$needle" "$html" || { echo "::error::Pass $pass missing $needle"; exit 1; }
             done
@@ -130,6 +140,17 @@ jobs:
             test -f app/src/main/assets/www/files/blank.yml
             grep -q "JavascriptInterface" "$java"
             grep -q "INTERNET" "$manifest"
+            grep -q "public String http" "$java"
+            grep -q "public void mail" "$java"
+            grep -q "public void alarm" "$java"
+            grep -q "public void contact" "$java"
+            grep -q "public void share" "$java"
+            grep -q "public String where" "$java"
+            grep -q "public String tailscale" "$java"
+            test -s app/src/main/assets/www/platform.js
+            test -s tools/check-platform.mjs
+            test -s MANUAL.md
+            node tools/check-platform.mjs "$pass"
             echo "Check pass $pass of 3 passed"
           done
           echo "Three checks passed"
