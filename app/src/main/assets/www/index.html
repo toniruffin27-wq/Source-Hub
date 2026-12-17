@@ -5,45 +5,116 @@
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Source Hub</title>
 <style>
-  :root { --ink:#1c1612; --paper:#f7f1ea; --gold:#9a6b1f; --peach:#c46a45; --mist:#5c5148; --line:#e0d4c6; }
+  :root { --ink:#1c1612; --paper:#f6efe6; --gold:#8d6424; --peach:#c56b42; --mist:#5e534a; --line:#e3d5c6; --card:#fffaf4; }
   * { box-sizing:border-box; }
-  body { margin:0; background:var(--paper); color:var(--ink); font-family:Georgia,serif; }
-  button { font:inherit; }
-  .wrap { max-width:28rem; margin:0 auto; padding:2rem 1.25rem 4rem; }
-  .plasma { width:7.5rem; height:7.5rem; margin:0 auto; border-radius:999px; overflow:hidden; position:relative; background:var(--ink); box-shadow:0 0 0 8px rgba(154,107,31,.16); }
-  .blob { position:absolute; width:88%; height:88%; border-radius:999px; filter:blur(5px); }
-  .a { background:var(--peach); animation:a 4.2s ease-in-out infinite; }
-  .b { right:0; bottom:0; background:var(--gold); animation:b 5.6s ease-in-out infinite; }
-  .c { left:20%; top:18%; width:55%; height:55%; background:var(--paper); animation:c 3.4s ease-in-out infinite; }
-  .ring { position:absolute; inset:0; border-radius:999px; border:2px solid var(--gold); }
-  @keyframes a { 50% { transform:translate(22%,18%) scale(1.12); } }
-  @keyframes b { 50% { transform:translate(-18%,16%) scale(.84); } }
-  @keyframes c { 50% { transform:translate(-10%,-14%) scale(1.08); } }
-  h1 { font-weight:500; font-size:2.2rem; text-align:center; }
-  .sub, .err { text-align:center; color:var(--mist); font-family:sans-serif; }
-  .err { color:var(--peach); min-height:1.4rem; }
-  .dots { display:flex; gap:.7rem; justify-content:center; }
-  .dot { width:.7rem; height:.7rem; border-radius:999px; border:1px solid var(--gold); }
+  html, body { margin:0; background:var(--paper); color:var(--ink); font-family:Georgia, "Times New Roman", serif; }
+  button, input { font:inherit; color:inherit; }
+  button { cursor:pointer; }
+  .hidden { display:none !important; }
+  .screen { min-height:100vh; padding:1.4rem 1.2rem 2.5rem; }
+  .orb { width:min(46vw, 15rem); height:min(46vw, 15rem); margin:0 auto; position:relative; }
+  .core { position:absolute; inset:0; border-radius:50%; overflow:hidden; background:#2a2118; }
+  .shimmer { position:absolute; inset:-20%; background:conic-gradient(from 0deg, #f6efe6, #c56b42, #8d6424, #e7c9a4, #f6efe6, #c56b42); animation:spin 9s linear infinite; }
+  .blob { position:absolute; border-radius:50%; filter:blur(8px); mix-blend-mode:screen; }
+  .a { width:78%; height:78%; left:6%; top:8%; background:#c56b42; animation:drift 4.8s ease-in-out infinite; }
+  .b { width:64%; height:64%; right:0; bottom:4%; background:#e2b15a; animation:drift2 6.2s ease-in-out infinite; }
+  .c { width:42%; height:42%; left:28%; top:30%; background:#fff6ea; opacity:.85; animation:drift3 3.6s ease-in-out infinite; }
+  .ring { position:absolute; inset:0; border-radius:50%; border:3px solid #8d6424; box-shadow:0 0 0 10px rgba(141,100,36,.14); pointer-events:none; }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  @keyframes drift { 50% { transform:translate(18%, 14%) scale(1.15); } }
+  @keyframes drift2 { 50% { transform:translate(-16%, -10%) scale(.82); } }
+  @keyframes drift3 { 50% { transform:translate(-8%, 16%) scale(1.2); } }
+  h1 { font-weight:500; font-size:2.4rem; margin:.2rem 0; }
+  p { color:var(--mist); line-height:1.45; }
+  .center { text-align:center; }
+  .dots { display:flex; gap:.7rem; justify-content:center; margin:.4rem 0 1rem; }
+  .dot { width:.75rem; height:.75rem; border-radius:50%; border:1px solid var(--gold); }
   .dot.on { background:var(--gold); }
-  .pad { display:grid; grid-template-columns:repeat(3,1fr); gap:.6rem; }
-  .pad button { min-height:3.2rem; border-radius:999px; border:1px solid var(--line); background:#efe6db; }
-  .hidden { display:none; }
+  .pad { width:min(22rem, 100%); margin:0 auto; display:grid; grid-template-columns:repeat(3, 1fr); gap:.55rem; }
+  .pad button, .row button, .ghost { border:1px solid var(--line); background:#fffaf4; border-radius:999px; min-height:3rem; }
+  .pad button:active, .row button:active { background:#f0e2d2; }
+  .err { min-height:1.3rem; color:var(--peach); text-align:center; font-family:sans-serif; }
+  .layout { width:min(980px, 100%); margin:0 auto; display:grid; grid-template-columns:16rem 1fr; gap:1.4rem; align-items:start; }
+  .cards { display:grid; grid-template-columns:1fr 1fr; gap:.7rem; }
+  .card, .panel { background:var(--card); border:1px solid var(--line); border-radius:1.1rem; padding:.9rem 1rem; }
+  .card h2, .panel h2 { margin:.1rem 0 .35rem; font-size:1.25rem; font-weight:500; }
+  .card p, .panel p { margin:.2rem 0 .7rem; font-family:sans-serif; font-size:.92rem; }
+  .row { display:flex; flex-wrap:wrap; gap:.4rem; }
+  .row button, .ghost { font-family:sans-serif; font-size:.92rem; padding:.35rem .8rem; }
+  .ask, .token { width:100%; border:1px solid var(--line); background:#fff; border-radius:.8rem; padding:.7rem .8rem; font-family:sans-serif; }
+  .status { font-family:sans-serif; color:var(--ink); min-height:1.3rem; }
+  @media (max-width:760px) {
+    .layout, .cards { grid-template-columns:1fr; }
+  }
 </style>
 </head>
 <body>
-<main class="wrap" id="lock">
-  <div class="plasma"><span class="blob a"></span><span class="blob b"></span><span class="blob c"></span><span class="ring"></span></div>
-  <h1>Source Hub</h1>
-  <p class="sub">Enter the code.</p>
+<section class="screen" id="lock">
+  <div class="orb"><div class="core"><div class="shimmer"></div><span class="blob a"></span><span class="blob b"></span><span class="blob c"></span></div><div class="ring"></div></div>
+  <h1 class="center">Source Hub</h1>
+  <p class="center">Enter  the code.</p>
   <div class="dots" id="dots"></div>
   <p class="err" id="err"></p>
   <div class="pad" id="pad"></div>
-</main>
-<main class="wrap hidden" id="deck">
-  <h1 style="text-align:left">Source Hub</h1>
-  <p class="sub" style="text-align:left">SEVZ, SourceBots, Great Source AI, and Source Music sit on this deck.</p>
-</main>
+</section>
+<section class="screen hidden" id="deck">
+  <div class="layout">
+    <div>
+      <div class="orb"><div class="core"><div class="shimmer"></div><span class="blob a"></span><span class="blob b"></span><span class="blob c"></span></div><div class="ring"></div></div>
+      <p class="center">The ring stays whole. The center keeps moving.</p>
+    </div>
+    <div>
+      <h1>Source Hub</h1>
+      <p>This deck holds SEVZ, SourceBots, Great Source AI, and Source Music. Check, upgrade, fix, or create from here. The work goes through GitHub.</p>
+      <div class="cards" id="apps"></div>
+      <div class="panel" style="margin-top:.7rem">
+        <h2>Tell Source Hub</h2>
+        <input class="ask" id="ask" placeholder="What do you want done?" />
+        <div class="row" style="margin-top:.55rem">
+          <button type="button" id="send">Send</button>
+          <button type="button" id="install">Install the newest Source Hub</button>
+          <button type="button" class="ghost" id="settingsBtn">Settings</button>
+        </div>
+        <p class="status" id="status"></p>
+      </div>
+      <div class="panel hidden" id="settings" style="margin-top:.7rem">
+        <h2>GitHub token</h2>
+        <p>Paste the token for this hub. It stays on this tablet.</p>
+        <input class="token" id="token" type="password" placeholder="github_pat_..." />
+        <div class="row" style="margin-top:.55rem"><button type="button" id="saveToken">Save token</button></div>
+      </div>
+      <div class="panel" style="margin-top:.7rem">
+        <h2>Create an app</h2>
+        <input class="ask" id="newName" placeholder="Name of the new app" />
+        <div class="row" style="margin-top:.55rem"><button type="button" id="create">Create</button></div>
+      </div>
+    </div>
+  </div>
+</section>
 <script>
+const apps = [
+  ["SEVZ", "The living mark. Check it, upgrade it, or fix it from here."],
+  ["SourceBots", "The bots that build and check before anything is handed over."],
+  ["Great Source AI", "The warm deck. This hub uses less blue than that one."],
+  ["Source Music", "The music app on this same deck."]
+];
+const box = document.getElementById("apps");
+apps.forEach(([name, line]) => {
+  const card = document.createElement("article");
+  card.className = "card";
+  card.innerHTML = "<h2></h2><p></p><div class=\"row\"></div>";
+  card.querySelector("h2").textContent = name;
+  card.querySelector("p").textContent = line;
+  const row = card.querySelector(".row");
+  ["Check", "Upgrade", "Fix"].forEach((label) => {
+    const b = document.createElement("button");
+    b.type = "button";
+    b.textContent = label;
+    b.onclick = () => dispatch(label.toLowerCase(), name, label + " " + name);
+    row.appendChild(b);
+  });
+  box.appendChild(card);
+});
 let code = "";
 const dots = document.getElementById("dots");
 for (let i = 0; i < 4; i++) dots.appendChild(Object.assign(document.createElement("span"), {className:"dot"}));
@@ -68,6 +139,43 @@ function press(k) {
   if (!k) b.disabled = true; else b.onclick = () => press(k);
   document.getElementById("pad").appendChild(b);
 });
+const saved = localStorage.getItem("sourceHubToken") || "";
+if (saved) document.getElementById("token").value = saved;
+document.getElementById("settingsBtn").onclick = () => document.getElementById("settings").classList.toggle("hidden");
+document.getElementById("saveToken").onclick = () => {
+  localStorage.setItem("sourceHubToken", document.getElementById("token").value.trim());
+  say("Token saved on this tablet.");
+};
+document.getElementById("send").onclick = () => {
+  const text = document.getElementById("ask").value.trim();
+  if (!text) { say("Type what you want done."); return; }
+  dispatch("build", "", text);
+};
+document.getElementById("create").onclick = () => {
+  const name = document.getElementById("newName").value.trim();
+  if (!name) { say("Name the new app first."); return; }
+  dispatch("create", name, "Create " + name);
+};
+document.getElementById("install").onclick = () => {
+  if (!window.Hub) { say("Install opens from the tablet app."); return; }
+  Hub.open("https://github.com/toniruffin27-wq/Source-Hub/releases/latest/download/SourceHub.apk");
+  say("Opening the newest install.");
+};
+function say(text) { document.getElementById("status").textContent = text; }
+function dispatch(action, app, request) {
+  const token = (localStorage.getItem("sourceHubToken") || "").trim();
+  if (!token) { say("Open Settings and save your GitHub token first."); document.getElementById("settings").classList.remove("hidden"); return; }
+  if (!window.Hub) { say("GitHub runs from the tablet app."); return; }
+  say("Sending " + action + (app ? " for " + app : "") + "...");
+  const body = JSON.stringify({ ref:"main", inputs:{ action:action, app:app || "", request:request || "" } });
+  let raw;
+  try { raw = Hub.github("POST", "/repos/toniruffin27-wq/Source-Hub/actions/workflows/blank.yml/dispatches", token, body); }
+  catch (e) { say("Could not reach GitHub."); return; }
+  let data = {};
+  try { data = JSON.parse(raw); } catch (e) { say("GitHub sent an unreadable answer."); return; }
+  if (data.ok) say("GitHub accepted it" + (app ? " for " + app : "") + ".");
+  else say(data.error || ("GitHub said no (" + (data.code || "?") + "). Check the token."));
+}
 </script>
 </body>
 </html>
