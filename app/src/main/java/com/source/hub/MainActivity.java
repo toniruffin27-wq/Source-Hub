@@ -24,6 +24,9 @@ public class MainActivity extends Activity {
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
+        settings.setUseWideViewPort(true);
+        settings.setLoadWithOverviewMode(true);
+        settings.setDatabaseEnabled(true);
         web.addJavascriptInterface(new Hub(), "Hub");
         web.loadUrl("file:///android_asset/www/index.html");
         setContentView(web);

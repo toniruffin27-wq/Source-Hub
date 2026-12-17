@@ -5,15 +5,15 @@
 <meta name="viewport" content="width=device-width, initial-scale=1"/>
 <title>Source Hub</title>
 <style>
-  :root { --ink:#1c1612; --paper:#f7f1ea; --card:#efe6db; --gold:#9a6b1f; --peach:#c46a45; --mist:#5c5148; --muted:#6f6258; --line:#e0d4c6; }
+  :root { --ink:#1c1612; --paper:#f7f1ea; --card:#efe6db; --gold:#9a6b1f; --peach:#c46a45; --mist:#5c5148; --line:#e0d4c6; }
   * { box-sizing:border-box; }
   html, body { margin:0; background:var(--paper); color:var(--ink); font-family:Georgia, "Times New Roman", serif; }
-  button, input, textarea { font:inherit; color:inherit; }
+  button, input, textarea, select { font:inherit; color:inherit; }
   button { cursor:pointer; }
   .hidden { display:none !important; }
-  .screen { min-height:100vh; padding:1.3rem 1.1rem 6rem; }
-  .wrap { width:min(760px,100%); margin:0 auto; }
-  .orb { width:7.5rem; height:7.5rem; margin:0 auto; position:relative; }
+  .screen { min-height:100vh; padding:1.2rem 1.1rem 2rem; }
+  .wrap { width:min(1100px,100%); margin:0 auto; }
+  .orb { width:5.5rem; height:5.5rem; margin:0; position:relative; flex:none; }
   .core { position:absolute; inset:0; border-radius:50%; overflow:hidden; background:#1c1612; }
   .blob { position:absolute; border-radius:50%; filter:blur(5px); }
   .a { width:88%; height:88%; left:0; top:0; background:#c46a45; animation:pa 4.2s ease-in-out infinite; }
@@ -23,30 +23,35 @@
   @keyframes pa { 50% { transform:translate(30%,24%) scale(1.15); } }
   @keyframes pb { 50% { transform:translate(-16%,28%) scale(.82); } }
   @keyframes pc { 50% { transform:translate(-8%,-10%) scale(1.05); } }
-  p { color:var(--mist); line-height:1.45; }
+  p { color:var(--mist); line-height:1.45; margin:.35rem 0; }
   .center { text-align:center; }
   .dots { display:flex; gap:.7rem; justify-content:center; margin:.8rem 0; }
-  .dot { width:.75rem; height:.75rem; border-radius:50%; border:1px solid var(--gold); }
+  .dot { width:.8rem; height:.8rem; border-radius:50%; border:1px solid var(--gold); }
   .dot.on { background:var(--gold); }
-  .pad { width:min(22rem,100%); margin:0 auto; display:grid; grid-template-columns:repeat(3,1fr); gap:.55rem; }
-  .pad button, .act { border:1px solid var(--line); background:var(--card); border-radius:999px; min-height:3rem; font-family:sans-serif; font-size:.95rem; }
-  .pad button { font-size:1.05rem; }
+  .pad { width:min(24rem,100%); margin:0 auto; display:grid; grid-template-columns:repeat(3,1fr); gap:.6rem; }
+  .pad button, .act { border:1px solid var(--line); background:var(--card); border-radius:999px; min-height:48px; padding:.4rem 1rem; font-family:sans-serif; font-size:1rem; }
   .primary { background:var(--gold); color:var(--paper); border-color:var(--gold); }
-  .act:disabled { opacity:.45; }
-  .field, .ask { width:100%; border:1px solid var(--line); background:#fff; border-radius:999px; min-height:3rem; padding:.6rem 1rem; font-family:sans-serif; }
-  .ask { border-radius:1.2rem; min-height:5.5rem; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:1.25rem; padding:.9rem 1rem; margin-top:.7rem; }
-  .row { display:flex; flex-wrap:wrap; gap:.4rem; margin-top:.55rem; }
+  .field, .ask, select.field { width:100%; border:1px solid var(--line); background:#fff; border-radius:1rem; min-height:48px; padding:.65rem 1rem; font-family:sans-serif; }
+  .ask { min-height:6.5rem; }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:1.25rem; padding:1rem; margin-top:.7rem; }
+  .row { display:flex; flex-wrap:wrap; gap:.45rem; margin-top:.5rem; }
+  .top { display:flex; align-items:center; gap:.8rem; }
+  .split { display:block; }
   .err { min-height:1.2rem; color:var(--peach); text-align:center; font-family:sans-serif; }
-  .status { font-family:sans-serif; color:var(--ink); min-height:1.3rem; }
-  .top { display:flex; justify-content:space-between; align-items:center; gap:.6rem; }
+  .status { font-family:sans-serif; color:var(--ink); min-height:1.4rem; }
+  h2 { font-weight:500; font-size:1.25rem; margin:.2rem 0 .3rem; }
+  @media (min-width:800px) {
+    .split { display:grid; grid-template-columns:20rem 1fr; gap:1rem; align-items:start; }
+    .pad { width:22rem; }
+    .orb { width:7rem; height:7rem; }
+  }
 </style>
 </head>
 <body>
 <section class="screen" id="lock">
-  <div class="wrap">
-    <div class="orb" id="plasma"><div class="core"><span class="blob a"></span><span class="blob b"></span><span class="blob c"></span></div><div class="ring"></div></div>
-    <p class="center">The ring stays whole. Enter the code.</p>
+  <div class="wrap center">
+    <div class="orb" id="plasma" style="margin:0 auto"><div class="core"><span class="blob a"></span><span class="blob b"></span><span class="blob c"></span></div><div class="ring"></div></div>
+    <p>Samsung Tab 11. The ring stays whole. Enter the code.</p>
     <div class="dots" id="dots"></div>
     <p class="err" id="err"></p>
     <div class="pad" id="pad"></div>
@@ -56,53 +61,83 @@
   <div class="wrap">
     <div class="top">
       <div class="orb"><div class="core"><span class="blob a"></span><span class="blob b"></span><span class="blob c"></span></div><div class="ring"></div></div>
-      <button class="act" id="settingsBtn" type="button">Settings</button>
-      <button class="act" id="healAll" type="button">Self-heal</button>
-    </div>
-    <p>The ring stays whole. Search the fleet, type what you want done, then Change, Fix, or Install.</p>
-    <label class="status">Search
-      <input class="field" id="search" placeholder="Apps, versions, notes" />
-    </label>
-    <div id="apps"></div>
-    <div class="card">
-      <p>What should Source Hub do?</p>
-      <textarea class="ask" id="ask" placeholder="Describe the change in full."></textarea>
-      <p class="status" id="status"></p>
-    </div>
-    <div class="card">
-      <p>Create an app. Give it a name and a full description.</p>
-      <input class="field" id="newName" placeholder="Name" />
-      <textarea class="ask" id="newDesc" placeholder="What it is, who it is for, and what it must do." style="margin-top:.5rem"></textarea>
-      <div class="row"><button class="act primary" id="create" type="button">Create</button></div>
-    </div>
-    <div class="card hidden" id="settings">
-      <p>Settings</p>
-      <p>GitHub token. Source Hub uses it only when you ask, to read the repository and change the apps that live in it.</p>
-      <input class="field" id="token" type="password" placeholder="github_pat_..." />
-      <input class="field" id="email" type="email" placeholder="Email for the manual" style="margin-top:.45rem" />
-      <div class="row">
-        <button class="act primary" id="saveToken" type="button">Save</button>
-        <button class="act" id="connect" type="button">Connect</button>
+      <div style="flex:1">
+        <p>Source Hub is the head of this repository. Agents keep working from GitHub while this tablet is asleep.</p>
       </div>
-      <p class="status" id="account"></p>
+      <button class="act" id="cartBtn" type="button">Cart</button>
+      <button class="act" id="healAll" type="button">Self-heal</button>
+      <button class="act" id="settingsBtn" type="button">Settings</button>
+    </div>
+    <label class="status">Search
+      <input class="field" id="search" placeholder="Agents, pages, memory, routines" />
+    </label>
+    <div class="split">
+      <div>
+        <div id="apps"></div>
+        <div class="card">
+          <h2>Create</h2>
+          <p>Name a new app and describe it in full. Source Hub writes it into the repository.</p>
+          <input class="field" id="newName" placeholder="Name" />
+          <textarea class="ask" id="newDesc" placeholder="What it is, who it is for, and what it must do." style="margin-top:.45rem"></textarea>
+          <div class="row"><button class="act primary" id="create" type="button">Create</button></div>
+        </div>
+      </div>
+      <div>
+        <div class="card">
+          <h2>Screen prompt</h2>
+          <p>Source Hub agents execute multi-step tasks across the repository, the connected apps, and this tablet. They are not a chatbot that only answers. Type the task, pick the system, then send it.</p>
+          <textarea class="ask" id="ask" placeholder="What should the agent do, step by step?"></textarea>
+          <div class="row" id="systems"></div>
+          <p class="status" id="status"></p>
+        </div>
+        <div class="card hidden" id="approval">
+          <h2>Approval</h2>
+          <p id="approvalText"></p>
+          <div class="row">
+            <button class="act primary" id="allowOnce" type="button">Allow once</button>
+            <button class="act" id="alwaysAllow" type="button">Always allow</button>
+            <button class="act" id="deny" type="button">Deny</button>
+          </div>
+        </div>
+        <div class="card" id="panel"></div>
+        <div class="card hidden" id="settings">
+          <h2>Settings</h2>
+          <p>GitHub token. It stays on this tablet and is not written into the chat. Computer holds allowed sites. Vault holds a hint for a saved card, not the card number.</p>
+          <input class="field" id="token" type="password" placeholder="github_pat_..." autocomplete="off" />
+          <input class="field" id="email" type="email" placeholder="Email for the manual" style="margin-top:.45rem" />
+          <input class="field" id="sites" placeholder="Allowed sites, separated by commas" style="margin-top:.45rem" />
+          <input class="field" id="vaultHint" placeholder="Vault hint, for example work card" style="margin-top:.45rem" />
+          <div class="row">
+            <button class="act primary" id="saveToken" type="button">Save</button>
+            <button class="act" id="connect" type="button">Connect</button>
+          </div>
+          <p class="status" id="account"></p>
+        </div>
+      </div>
     </div>
   </div>
 </section>
 <script>
 const fleet = [
-  ["SEVZ", "sevz", "SEVZ.apk", "Voice-first control. 0.1.29. com.sourceai.sevz"],
-  ["SourceBots", "sourcebots", "SourceBots.apk", "Builds until the check is clean. 0.8.12. com.sourcebots.app"],
-  ["Great Source AI", "great-source-ai", "GreatSourceAI.apk", "Research atelier. 1.0.16. com.unfiltered.chat"],
-  ["Source Music", "source-music", "SourceMusic.apk", "Three-source player. 0.2.0. com.source.music"]
+  ["SEVZ", "sevz", "SEVZ.apk", "Voice agent. 0.1.29."],
+  ["SourceBots", "sourcebots", "SourceBots.apk", "Build agent. 0.8.12."],
+  ["Great Source AI", "great-source-ai", "GreatSourceAI.apk", "Research agent. 1.0.16."],
+  ["Source Music", "source-music", "SourceMusic.apk", "Music agent. 0.2.0."]
 ];
+const systems = ["Computer","Coding agents","Connected apps","Communication","Pages","Cart","Routines","Memory"];
 const made = JSON.parse(localStorage.getItem("sourceHubMade") || "[]");
+const memory = JSON.parse(localStorage.getItem("sourceHubMemory") || "[]");
+let cart = JSON.parse(localStorage.getItem("sourceHubCart") || "[]");
+let pending = null;
+let always = localStorage.getItem("sourceHubAllow") === "always";
+let paused = localStorage.getItem("sourceHubPaused") === "1";
 const box = document.getElementById("apps");
+const panel = document.getElementById("panel");
 function draw() {
   const q = document.getElementById("search").value.trim().toLowerCase();
   box.innerHTML = "";
   fleet.concat(made).forEach(function(item) {
-    const hay = (item[0] + " " + item[3]).toLowerCase();
-    if (q && hay.indexOf(q) === -1) return;
+    if (q && (item[0] + " " + item[3]).toLowerCase().indexOf(q) === -1) return;
     const card = document.createElement("article");
     card.className = "card";
     const title = document.createElement("p");
@@ -112,9 +147,9 @@ function draw() {
     blurb.textContent = item[3];
     const row = document.createElement("div");
     row.className = "row";
-    [["Change", "change"], ["Fix", "fix"], ["Heal", "heal"], ["Install", "install"]].forEach(function(pair) {
+    [["Change","change"],["Fix","fix"],["Heal","heal"],["Install","install"],["Hand off","handoff"]].forEach(function(pair) {
       const b = document.createElement("button");
-      b.className = "act" + (pair[1] === "install" ? "" : "");
+      b.className = "act";
       b.type = "button";
       b.textContent = pair[0];
       b.onclick = function() {
@@ -129,6 +164,225 @@ function draw() {
 }
 document.getElementById("search").oninput = draw;
 draw();
+systems.forEach(function(name) {
+  const b = document.createElement("button");
+  b.className = "act";
+  b.type = "button";
+  b.textContent = name;
+  b.onclick = function() { showSystem(name); };
+  document.getElementById("systems").appendChild(b);
+});
+function showSystem(name) {
+  panel.innerHTML = "";
+  const h = document.createElement("h2");
+  h.textContent = name;
+  panel.appendChild(h);
+  const note = document.createElement("p");
+  const body = document.createElement("div");
+  if (name === "Computer") {
+    note.textContent = "Persistent cloud computer. Files, the signed-in GitHub session, and this task stay in the repository while the tablet sleeps. Take over when a step needs you, then Resume.";
+    button(body, paused ? "Resume" : "Take over", function() {
+      paused = !paused;
+      localStorage.setItem("sourceHubPaused", paused ? "1" : "0");
+      if (paused) putText("orders/takeover.md", "Take over\n\n" + askText(), "Take over");
+      else dispatch("fix", "Source Hub", "", "Resume after takeover");
+      say(paused ? "Take over. The session stays. Resume when the step is done." : "Resumed.");
+      showSystem(name);
+    });
+  } else if (name === "Coding agents") {
+    note.textContent = "Coding agents hand the task to a named agent, write it on GitHub, and list open pull requests.";
+    button(body, "Track pull requests", function() {
+      const data = gh("GET", "/repos/toniruffin27-wq/Source-Hub/pulls?state=open", "");
+      const pulls = data && data.ok ? payload(data) : [];
+      say(Array.isArray(pulls) && pulls.length ? pulls.map(function(p){ return "#" + p.number + " " + p.title; }).join("; ") : "No open pull requests.");
+    });
+  } else if (name === "Connected apps") {
+    note.textContent = "Connected apps. GitHub is live with the token. Gmail, Calendar, Drive, Outlook, Slack, Notion, Linear, and the others are named here and the task is written for them. Model Context Protocol tools are recorded as a connector note.";
+    button(body, "Write the connector task", function() {
+      approve("Write a connected-app task", function() {
+        putText("orders/connectors.md", askText() || "Use the connected apps.", "Connected apps");
+        say("Connector task is in the repository.");
+      });
+    });
+  } else if (name === "Communication") {
+    note.textContent = "Communication. A message becomes a GitHub issue the agents can read. Voice on this tablet uses the typed task.";
+    button(body, "Send to the agents", function() {
+      const text = askText();
+      if (!text) { say("Type the message first."); return; }
+      approve("Send this message", function() {
+        issue("Message", text);
+        say("Message is on GitHub.");
+      });
+    });
+  } else if (name === "Pages") {
+    note.textContent = "Pages stay in the library on GitHub. They do not scroll away.";
+    button(body, "Save page", function() {
+      const text = askText();
+      if (!text) { say("Type the page first."); return; }
+      const id = "page-" + Date.now();
+      approve("Save this page", function() {
+        putText("pages/" + id + ".md", text, "Save page");
+        say("Page saved in the repository.");
+      });
+    });
+  } else if (name === "Cart") {
+    note.textContent = "Cart. Add an item, remove it, or clear it. Checkout pauses for you when a card is required. The card number is never written here.";
+    const input = document.createElement("input");
+    input.className = "field";
+    input.id = "cartItem";
+    input.placeholder = "Item and store";
+    body.appendChild(input);
+    button(body, "Add", function() {
+      const v = document.getElementById("cartItem").value.trim();
+      if (!v) return;
+      cart.push(v);
+      localStorage.setItem("sourceHubCart", JSON.stringify(cart));
+      say("Cart: " + cart.join(", "));
+    });
+    button(body, "Clear cart", function() { cart = []; localStorage.setItem("sourceHubCart", "[]"); say("Cart cleared."); });
+    button(body, "Checkout", function() {
+      if (!cart.length) { say("The cart is empty."); return; }
+      paused = true;
+      localStorage.setItem("sourceHubPaused", "1");
+      putText("orders/checkout.md", "Checkout\n\n" + cart.join("\n") + "\n\nTake over for the card.", "Checkout");
+      say("Checkout is waiting. Take over to finish the card step.");
+    });
+  } else if (name === "Routines") {
+    note.textContent = "Routines. Teach a task once. Source Hub saves the skill and can run it again from GitHub, including when this tablet is closed.";
+    button(body, "Teach a task", function() {
+      const text = askText();
+      if (text.length < 2) { say("Describe the task to teach."); return; }
+      const id = "skill-" + Date.now();
+      approve("Save this skill", function() {
+        putText("skills/" + id + ".md", text, "Teach a task");
+        putText("routines/" + id + ".md", "Run the skill " + id + " when GitHub checks this repository.\n\n" + text, "Routine");
+        dispatch("fix", "Source Hub", "", text);
+        say("Skill and routine are saved.");
+      });
+    });
+  } else if (name === "Memory") {
+    note.textContent = "Memory. Remember, update, or forget. It stays on this tablet and in the repository.";
+    button(body, "Remember", function() { memoryWrite("remember"); });
+    button(body, "Update", function() { memoryWrite("update"); });
+    button(body, "Forget", function() { memoryWrite("forget"); });
+  }
+  panel.insertBefore(note, body);
+  panel.appendChild(body);
+}
+function button(parent, label, fn) {
+  const b = document.createElement("button");
+  b.className = "act";
+  b.type = "button";
+  b.textContent = label;
+  b.style.marginRight = ".4rem";
+  b.style.marginTop = ".45rem";
+  b.onclick = fn;
+  parent.appendChild(b);
+}
+function memoryWrite(kind) {
+  const text = askText();
+  if (kind !== "forget" && text.length < 2) { say("Type what to remember."); return; }
+  if (kind === "forget") memory.length = 0;
+  else if (kind === "update") { memory.length = 0; memory.push(text); }
+  else memory.push(text);
+  localStorage.setItem("sourceHubMemory", JSON.stringify(memory));
+  approve("Save memory", function() {
+    putText("memory/MEMORY.md", memory.join("\n\n") || "Empty.", "Memory " + kind);
+    say(kind === "forget" ? "Forgotten." : "Remembered.");
+  });
+}
+function askText() { return document.getElementById("ask").value.trim(); }
+function say(text) { document.getElementById("status").textContent = text; }
+function token() { return (localStorage.getItem("sourceHubToken") || "").trim(); }
+function b64(text) { return btoa(unescape(encodeURIComponent(text))); }
+function gh(method, path, body) {
+  if (!window.Hub) { say("GitHub runs from the tablet app."); return null; }
+  if (!token()) { say("Open Settings and save the GitHub token."); document.getElementById("settings").classList.remove("hidden"); return null; }
+  try { return JSON.parse(Hub.github(method, path, token(), body || "")); }
+  catch (e) { say("GitHub sent an unreadable answer."); return null; }
+}
+function payload(data) { try { return data && data.body ? JSON.parse(data.body) : null; } catch (e) { return null; } }
+function putText(path, text, message) {
+  const got = gh("GET", "/repos/toniruffin27-wq/Source-Hub/contents/" + path, "");
+  const file = got && got.ok ? payload(got) : null;
+  const body = { message: message, content: b64(text) };
+  if (file && file.sha) body.sha = file.sha;
+  const put = gh("PUT", "/repos/toniruffin27-wq/Source-Hub/contents/" + path, JSON.stringify(body));
+  return !!(put && put.ok);
+}
+function dispatch(action, app, name, request) {
+  const body = JSON.stringify({ ref:"main", inputs:{ action: action, app: app || "", "new-app-name": name || "", request: request || "" } });
+  return gh("POST", "/repos/toniruffin27-wq/Source-Hub/actions/workflows/blank.yml/dispatches", body);
+}
+function issue(title, text) {
+  return gh("POST", "/repos/toniruffin27-wq/Source-Hub/issues", JSON.stringify({ title: title, body: text }));
+}
+function approve(label, fn) {
+  if (always) { fn(); return; }
+  if (askText().toLowerCase() === "yes") { fn(); return; }
+  pending = fn;
+  document.getElementById("approvalText").textContent = label;
+  document.getElementById("approval").classList.remove("hidden");
+}
+document.getElementById("allowOnce").onclick = function() { const fn = pending; pending = null; document.getElementById("approval").classList.add("hidden"); if (fn) fn(); };
+document.getElementById("alwaysAllow").onclick = function() { always = true; localStorage.setItem("sourceHubAllow", "always"); document.getElementById("allowOnce").onclick(); };
+document.getElementById("deny").onclick = function() { pending = null; document.getElementById("approval").classList.add("hidden"); say("Denied."); };
+function order(action, name, id) {
+  const request = askText() || ("Self-heal " + name + ". Correct issues before hand-over.");
+  if (paused && action !== "handoff") { say("Take over is on. Resume from Computer first."); return; }
+  say("Writing " + action + " for " + name + "...");
+  approve(action + " " + name, function() {
+    const ok = putText("orders/" + id + "-" + action + ".md", name + "\n\n" + action + "\n\n" + request + "\n", action + " " + name);
+    if (!ok) { say("GitHub did not store that. Check the token."); return; }
+    issue(action + " " + name, request);
+    const sent = dispatch(action === "change" ? "upgrade" : "fix", name, "", request);
+    say(sent && sent.ok ? (name + " is on GitHub and the check is running.") : (name + " is written on GitHub."));
+  });
+}
+function createApp() {
+  const name = document.getElementById("newName").value.trim();
+  const desc = document.getElementById("newDesc").value.trim();
+  if (name.length < 2 || desc.length < 2) { say("Name the app and describe it in full."); return; }
+  const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+  approve("Create " + name, function() {
+    if (!putText("created/" + id + "/README.md", "# " + name + "\n\n" + desc + "\n", "Create " + name)) { say("GitHub did not create that app."); return; }
+    issue("Create " + name, desc);
+    dispatch("create-new-app", "", name, desc);
+    made.push([name, id, "", desc]);
+    localStorage.setItem("sourceHubMade", JSON.stringify(made));
+    document.getElementById("newName").value = "";
+    document.getElementById("newDesc").value = "";
+    draw();
+    say(name + " is in the repository.");
+  });
+}
+document.getElementById("create").onclick = createApp;
+document.getElementById("healAll").onclick = function() {
+  if (!askText()) document.getElementById("ask").value = "Self-heal. Correct issues, errors, and bugs on Source Hub and every app in the repository. Do not hand over until the check is green.";
+  fleet.forEach(function(item){ order("heal", item[0], item[1]); });
+};
+document.getElementById("settingsBtn").onclick = function(){ document.getElementById("settings").classList.toggle("hidden"); };
+document.getElementById("cartBtn").onclick = function(){ showSystem("Cart"); };
+document.getElementById("saveToken").onclick = function() {
+  localStorage.setItem("sourceHubToken", document.getElementById("token").value.trim());
+  localStorage.setItem("sourceHubEmail", document.getElementById("email").value.trim());
+  localStorage.setItem("sourceHubSites", document.getElementById("sites").value.trim());
+  localStorage.setItem("sourceHubVault", document.getElementById("vaultHint").value.trim());
+  say("Saved on this tablet. Vault keeps the hint, not a card number.");
+};
+document.getElementById("connect").onclick = function() {
+  document.getElementById("saveToken").click();
+  const user = gh("GET", "/user", "");
+  if (!user || !user.ok) { document.getElementById("account").textContent = "GitHub did not accept that token."; return; }
+  const who = payload(user);
+  document.getElementById("account").textContent = "Connected as " + (who && who.login ? who.login : "GitHub") + ". Source-Hub holds SEVZ, SourceBots, Great Source AI, and Source Music.";
+};
+function openApk(file, name) {
+  if (!file) { say(name + " has no install file yet."); return; }
+  if (!window.Hub) { say("Install opens from the tablet."); return; }
+  Hub.open("https://cdn.jsdelivr.net/gh/toniruffin27-wq/Source-Hub@main/download/" + file);
+  say("Opening " + name + ".");
+}
 let code = "";
 const dots = document.getElementById("dots");
 for (let i = 0; i < 4; i++) dots.appendChild(Object.assign(document.createElement("span"), {className:"dot"}));
@@ -138,11 +392,7 @@ function press(k) {
   if (k === "del") { code = code.slice(0,-1); paint(); return; }
   code = (code + k).slice(0,4); paint();
   if (code.length < 4) return;
-  if (code === "0110") {
-    document.getElementById("lock").classList.add("hidden");
-    document.getElementById("deck").classList.remove("hidden");
-    return;
-  }
+  if (code === "0110") { document.getElementById("lock").classList.add("hidden"); document.getElementById("deck").classList.remove("hidden"); return; }
   code = ""; paint();
   document.getElementById("err").textContent = "That code does not open the hub.";
 }
@@ -153,99 +403,12 @@ function press(k) {
   if (!k) b.disabled = true; else b.onclick = function(){ press(k); };
   document.getElementById("pad").appendChild(b);
 });
-const saved = localStorage.getItem("sourceHubToken") || "";
-if (saved) document.getElementById("token").value = saved;
-const savedMail = localStorage.getItem("sourceHubEmail") || "";
-if (savedMail) document.getElementById("email").value = savedMail;
-document.getElementById("settingsBtn").onclick = function(){ document.getElementById("settings").classList.toggle("hidden"); };
-document.getElementById("healAll").onclick = function(){
-  if (!document.getElementById("ask").value.trim()) {
-    document.getElementById("ask").value = "Self-heal. Correct issues, errors, and bugs on Source Hub and every app in the repository. Do not hand over until the check is green.";
-  }
-  fleet.forEach(function(item){ order("heal", item[0], item[1]); });
-};
-document.getElementById("saveToken").onclick = function(){
-  localStorage.setItem("sourceHubToken", document.getElementById("token").value.trim());
-  localStorage.setItem("sourceHubEmail", document.getElementById("email").value.trim());
-  say("Saved on this tablet.");
-};
-document.getElementById("connect").onclick = connect;
-document.getElementById("create").onclick = createApp;
-function say(text) { document.getElementById("status").textContent = text; }
-function token() { return (localStorage.getItem("sourceHubToken") || "").trim(); }
-function b64(text) { return btoa(unescape(encodeURIComponent(text))); }
-function gh(method, path, body) {
-  if (!window.Hub) { say("GitHub runs from the tablet app."); return null; }
-  if (!token()) { say("Open Settings and save the GitHub token."); document.getElementById("settings").classList.remove("hidden"); return null; }
-  let raw;
-  try { raw = Hub.github(method, path, token(), body || ""); }
-  catch (e) { say("Could not reach GitHub."); return null; }
-  try { return JSON.parse(raw); }
-  catch (e) { say("GitHub sent an unreadable answer."); return null; }
-}
-function payload(data) {
-  if (!data || !data.body) return null;
-  try { return JSON.parse(data.body); } catch (e) { return null; }
-}
-function putText(path, text, message) {
-  const got = gh("GET", "/repos/toniruffin27-wq/Source-Hub/contents/" + path, "");
-  const file = got && got.ok ? payload(got) : null;
-  const body = { message: message, content: b64(text) };
-  if (file && file.sha) body.sha = file.sha;
-  const put = gh("PUT", "/repos/toniruffin27-wq/Source-Hub/contents/" + path, JSON.stringify(body));
-  return put && put.ok;
-}
-function dispatch(action, app, name, request) {
-  const body = JSON.stringify({ ref:"main", inputs:{ action: action, app: app || "", "new-app-name": name || "", request: request || "" } });
-  return gh("POST", "/repos/toniruffin27-wq/Source-Hub/actions/workflows/blank.yml/dispatches", body);
-}
-function issue(title, text) {
-  return gh("POST", "/repos/toniruffin27-wq/Source-Hub/issues", JSON.stringify({ title: title, body: text }));
-}
-function order(action, name, id) {
-  const request = document.getElementById("ask").value.trim();
-  if (!request) { say("Type what you want done first."); return; }
-  say("Writing " + action + " for " + name + " into GitHub...");
-  const path = "orders/" + id + "-" + action + ".md";
-  const text = name + "\n\n" + action + "\n\n" + request + "\n";
-  if (!putText(path, text, action + " " + name)) { say("GitHub did not store that change. Check the token."); return; }
-  issue(action + " " + name, request);
-  const sent = dispatch(action === "change" ? "upgrade" : "fix", name, "", request);
-  say(sent && sent.ok ? (name + " is updated on GitHub. The check is running.") : (name + " is written on GitHub. The check did not start."));
-}
-function createApp() {
-  const name = document.getElementById("newName").value.trim();
-  const desc = document.getElementById("newDesc").value.trim();
-  if (name.length < 2 || desc.length < 2) { say("Name the app and describe it in full."); return; }
-  const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  say("Creating " + name + " on GitHub...");
-  const text = "# " + name + "\n\n" + desc + "\n";
-  if (!putText("created/" + id + "/README.md", text, "Create " + name)) { say("GitHub did not create that app. Check the token."); return; }
-  issue("Create " + name, desc);
-  dispatch("create-new-app", "", name, desc);
-  made.push([name, id, "", desc]);
-  localStorage.setItem("sourceHubMade", JSON.stringify(made));
-  document.getElementById("newName").value = "";
-  document.getElementById("newDesc").value = "";
-  draw();
-  say(name + " is in the repository.");
-}
-function connect() {
-  document.getElementById("saveToken").click();
-  const user = gh("GET", "/user", "");
-  if (!user || !user.ok) { document.getElementById("account").textContent = "GitHub did not accept that token."; return; }
-  const who = payload(user);
-  const repos = gh("GET", "/user/repos?per_page=100", "");
-  const list = repos && repos.ok ? payload(repos) : [];
-  const names = Array.isArray(list) ? list.map(function(r){ return r.name; }).join(", ") : "";
-  document.getElementById("account").textContent = "Connected as " + (who && who.login ? who.login : "GitHub") + ". Repository Source-Hub holds SEVZ, SourceBots, Great Source AI, and Source Music. " + (names ? ("Repos: " + names) : "");
-}
-function openApk(file, name) {
-  if (!file) { say(name + " is on the deck. It does not have an install file yet."); return; }
-  if (!window.Hub) { say("Install opens from the tablet app."); return; }
-  Hub.open("https://cdn.jsdelivr.net/gh/toniruffin27-wq/Source-Hub@main/download/" + file);
-  say("Opening " + name + ".");
-}
+["token","email","sites","vaultHint"].forEach(function(id, i) {
+  const key = ["sourceHubToken","sourceHubEmail","sourceHubSites","sourceHubVault"][i];
+  const saved = localStorage.getItem(key) || "";
+  if (saved) document.getElementById(id).value = saved;
+});
+showSystem("Computer");
 </script>
 </body>
 </html>
