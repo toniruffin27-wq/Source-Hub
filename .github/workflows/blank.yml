@@ -47,7 +47,7 @@ jobs:
       - name: Checkout Source Hub
         uses: actions/checkout@v7
         with:
-          token: 
+          token: ${{ secrets.GH_TOKEN }}
 
       - name: Set up JDK 17
         uses: actions/setup-java@v5
@@ -62,7 +62,7 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p apps
-          git clone --depth 1 "https://x-access-token:${{ secrets.GH_TOKEN }}@github.com/toniruffin27-wq/${{ matrix.app }}.git" "apps/${{ matrix.app }}"
+          git -c http.extraHeader="AUTHORIZATION: bearer ${{ secrets.GH_TOKEN }}" clone --depth 1 "https://github.com/toniruffin27-wq/${{ matrix.app }}.git" "apps/${{ matrix.app }}"
 
       - name: Pre-check that required source files exist
         run: |
@@ -71,7 +71,7 @@ jobs:
           if compgen -G "tests/run*.sh" > /dev/null; then
             echo "Test scripts found"
           fi
-          find . -name "*.java" -type f | head -5
+          find . -name "*.java" -type f | head -n 5 || true
 
       - name: Build the app (self-healing loop)
         id: build
@@ -84,7 +84,8 @@ jobs:
 
           while [ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]; do
             echo "=== Build attempt $ATTEMPT/$MAX_ATTEMPTS ==="
-            if [ -x "./gradlew" ]; then
+            if [ -f "./gradlew" ]; then
+              chmod +x ./gradlew 2>/dev/null || true
               if ./gradlew assembleRelease --stacktrace; then
                 BUILT=1
                 break
