@@ -38,6 +38,26 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Self-heal Source Hub and every app in the repository
+        run: |
+          set -euo pipefail
+          for mod in sevz sourcebots greatsource sourcemusic; do
+            if [ -d "$mod" ] && ! grep -q "include \":$mod\"" settings.gradle; then
+              printf '\ninclude ":%s"\n' "$mod" >> settings.gradle
+              echo "Restored include :$mod"
+            fi
+            test -s "$mod/src/main/assets/www/index.html"
+            test -s "$mod/src/main/AndroidManifest.xml"
+            test -s "$mod/build.gradle"
+          done
+          test -s app/src/main/assets/www/index.html
+          test -s app/build.gradle
+          if ! cmp -s app/build.gradle app/src/main/assets/www/files/app-build.gradle; then
+            cp app/build.gradle app/src/main/assets/www/files/app-build.gradle
+            echo "Corrected the Gradle copy"
+          fi
+          echo "Self-heal passed. Nothing is handed over unless the build is green."
+
       - name: Check everything from the chat is in the app
         run: |
           set -euo pipefail
@@ -57,6 +77,7 @@ jobs:
             "Change" \
             "Install" \
             "Settings" \
+            "Self-heal" \
             "plasma" \
             "The ring stays whole"
           do

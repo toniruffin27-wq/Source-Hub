@@ -57,6 +57,7 @@
     <div class="top">
       <div class="orb"><div class="core"><span class="blob a"></span><span class="blob b"></span><span class="blob c"></span></div><div class="ring"></div></div>
       <button class="act" id="settingsBtn" type="button">Settings</button>
+      <button class="act" id="healAll" type="button">Self-heal</button>
     </div>
     <p>The ring stays whole. Search the fleet, type what you want done, then Change, Fix, or Install.</p>
     <label class="status">Search
@@ -111,7 +112,7 @@ function draw() {
     blurb.textContent = item[3];
     const row = document.createElement("div");
     row.className = "row";
-    [["Change", "change"], ["Fix", "fix"], ["Install", "install"]].forEach(function(pair) {
+    [["Change", "change"], ["Fix", "fix"], ["Heal", "heal"], ["Install", "install"]].forEach(function(pair) {
       const b = document.createElement("button");
       b.className = "act" + (pair[1] === "install" ? "" : "");
       b.type = "button";
@@ -157,6 +158,12 @@ if (saved) document.getElementById("token").value = saved;
 const savedMail = localStorage.getItem("sourceHubEmail") || "";
 if (savedMail) document.getElementById("email").value = savedMail;
 document.getElementById("settingsBtn").onclick = function(){ document.getElementById("settings").classList.toggle("hidden"); };
+document.getElementById("healAll").onclick = function(){
+  if (!document.getElementById("ask").value.trim()) {
+    document.getElementById("ask").value = "Self-heal. Correct issues, errors, and bugs on Source Hub and every app in the repository. Do not hand over until the check is green.";
+  }
+  fleet.forEach(function(item){ order("heal", item[0], item[1]); });
+};
 document.getElementById("saveToken").onclick = function(){
   localStorage.setItem("sourceHubToken", document.getElementById("token").value.trim());
   localStorage.setItem("sourceHubEmail", document.getElementById("email").value.trim());
