@@ -88,14 +88,15 @@ jobs:
             "Vault" \
             "Routines" \
             "Memory" \
+            "Past messages" \
             "plasma" \
             "The ring stays whole"
           do
             grep -q "$needle" "$html" || { echo "::error::Missing $needle"; exit 1; }
           done
           if grep -q "<pre>" "$html"; then echo "::error::Source Hub is showing code"; exit 1; fi
-          grep -q 'versionName "0.6.0"' app/build.gradle
-          grep -q 'versionName "0.6.0"' app/src/main/assets/www/files/app-build.gradle
+          grep -q 'versionName "0.7.0"' app/build.gradle
+          grep -q 'versionName "0.7.0"' app/src/main/assets/www/files/app-build.gradle
           grep -q "xlargeScreens" app/src/main/AndroidManifest.xml
           test -f app/src/main/assets/www/source-hub.yml
           test -f sevz/src/main/assets/www/index.html

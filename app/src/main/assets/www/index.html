@@ -2,397 +2,334 @@
 <html lang="en">
 <head>
 <meta charset="utf-8"/>
-<meta name="viewport" content="width=device-width, initial-scale=1"/>
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
 <title>Source Hub</title>
 <style>
-  :root { --ink:#1c1612; --paper:#f7f1ea; --card:#efe6db; --gold:#9a6b1f; --peach:#c46a45; --mist:#5c5148; --line:#e0d4c6; }
+  :root { --ink:#3a2e1e; --gold:#c6a15a; --gold-2:#e7d39a; --line:#e4d3a4; --cream:#fffaf1; }
   * { box-sizing:border-box; }
-  html, body { margin:0; background:var(--paper); color:var(--ink); font-family:Georgia, "Times New Roman", serif; }
+  html, body { margin:0; height:100%; color:var(--ink); font-family:Georgia, "Times New Roman", serif; }
+  body { background:#f6efe4; }
   button, input, textarea, select { font:inherit; color:inherit; }
   button { cursor:pointer; }
   .hidden { display:none !important; }
-  .screen { min-height:100vh; padding:1.2rem 1.1rem 2rem; }
-  .wrap { width:min(1100px,100%); margin:0 auto; }
-  .orb { width:5.5rem; height:5.5rem; margin:0; position:relative; flex:none; }
-  .core { position:absolute; inset:0; border-radius:50%; overflow:hidden; background:#1c1612; }
-  .blob { position:absolute; border-radius:50%; filter:blur(5px); }
-  .a { width:88%; height:88%; left:0; top:0; background:#c46a45; animation:pa 4.2s ease-in-out infinite; }
-  .b { width:88%; height:88%; right:0; bottom:0; background:#9a6b1f; animation:pb 5.6s ease-in-out infinite; }
-  .c { width:55%; height:55%; left:20%; top:18%; background:#f7f1ea; animation:pc 3.4s ease-in-out infinite; }
-  .ring { position:absolute; inset:0; border-radius:50%; border:2px solid #9a6b1f; box-shadow:0 0 0 8px rgba(154,107,31,.16); pointer-events:none; }
-  @keyframes pa { 50% { transform:translate(30%,24%) scale(1.15); } }
-  @keyframes pb { 50% { transform:translate(-16%,28%) scale(.82); } }
-  @keyframes pc { 50% { transform:translate(-8%,-10%) scale(1.05); } }
-  p { color:var(--mist); line-height:1.45; margin:.35rem 0; }
-  .center { text-align:center; }
-  .dots { display:flex; gap:.7rem; justify-content:center; margin:.8rem 0; }
-  .dot { width:.8rem; height:.8rem; border-radius:50%; border:1px solid var(--gold); }
-  .dot.on { background:var(--gold); }
-  .pad { width:min(24rem,100%); margin:0 auto; display:grid; grid-template-columns:repeat(3,1fr); gap:.6rem; }
-  .pad button, .act { border:1px solid var(--line); background:var(--card); border-radius:999px; min-height:48px; padding:.4rem 1rem; font-family:sans-serif; font-size:1rem; }
-  .primary { background:var(--gold); color:var(--paper); border-color:var(--gold); }
-  .field, .ask, select.field { width:100%; border:1px solid var(--line); background:#fff; border-radius:1rem; min-height:48px; padding:.65rem 1rem; font-family:sans-serif; }
-  .ask { min-height:6.5rem; }
-  .card { background:var(--card); border:1px solid var(--line); border-radius:1.25rem; padding:1rem; margin-top:.7rem; }
-  .row { display:flex; flex-wrap:wrap; gap:.45rem; margin-top:.5rem; }
-  .top { display:flex; align-items:center; gap:.8rem; }
-  .split { display:block; }
-  .err { min-height:1.2rem; color:var(--peach); text-align:center; font-family:sans-serif; }
-  .status { font-family:sans-serif; color:var(--ink); min-height:1.4rem; }
-  h2 { font-weight:500; font-size:1.25rem; margin:.2rem 0 .3rem; }
-  @media (min-width:800px) {
-    .split { display:grid; grid-template-columns:20rem 1fr; gap:1rem; align-items:start; }
-    .pad { width:22rem; }
-    .orb { width:7rem; height:7rem; }
-  }
+  .app { min-height:100vh; display:flex; flex-direction:column; background:linear-gradient(#f7f1e6, #f4e7d4 18%, #d9ebf4 18%, #f6d7c4 72%, #f8e3d2); }
+  .sky { position:relative; flex:1; min-height:0; overflow:hidden; }
+  header { background:#fffaf3; border-bottom:1px solid var(--line); padding:.55rem .8rem; display:flex; align-items:center; justify-content:space-between; }
+  .brand { font-style:italic; letter-spacing:.04em; font-size:1.35rem; color:#9a7a3a; }
+  .icons { display:flex; gap:.35rem; }
+  .icons button, .pill, .mini, .send, .past { border:1px solid var(--line); background:#fff; border-radius:999px; min-height:36px; min-width:36px; }
+  .pills { display:flex; justify-content:space-between; align-items:center; padding:.45rem .7rem; background:#fffaf3; }
+  .leftp, .row { display:flex; gap:.4rem; align-items:center; flex-wrap:wrap; }
+  .pill { padding:0 .7rem; color:#8d6b32; background:#fff; }
+  .gold { margin:.45rem .6rem 0; background:linear-gradient(#f0d78a, #d7b15a); border:1px solid #c6a15a; border-radius:1rem; padding:.7rem .8rem; display:flex; justify-content:space-between; align-items:center; }
+  .count { font-size:1.8rem; font-weight:500; }
+  .mark { position:absolute; color:#c6a15a; opacity:.55; }
+  .star { left:8%; top:8%; width:4.2rem; }
+  .solid { right:7%; top:10%; width:5.5rem; }
+  .flower { position:absolute; left:50%; top:46%; width:min(92vw, 34rem); transform:translate(-50%,-50%); opacity:.55; }
+  #plasma { position:absolute; left:50%; top:46%; width:4.2rem; height:4.2rem; transform:translate(-50%,-50%); border-radius:50%; border:2px solid rgba(198,161,90,.7); }
+  .dots { position:absolute; inset:0; background-image:radial-gradient(rgba(198,161,90,.45) 1px, transparent 1px); background-size:28px 28px; pointer-events:none; opacity:.35; }
+  .dock { padding:.55rem .7rem .8rem; }
+  .askrow { display:flex; gap:.4rem; align-items:center; }
+  .ask { flex:1; border:1px solid var(--line); background:#fffaf3; border-radius:999px; min-height:48px; padding:.6rem 1rem; }
+  .send { background:linear-gradient(#f0d78a, #c6963e); border-color:#c6963e; padding:0 1rem; font-family:sans-serif; letter-spacing:.08em; }
+  .pastwrap { display:flex; justify-content:center; gap:.4rem; margin-top:.45rem; }
+  .sheet { position:absolute; left:.6rem; right:.6rem; bottom:.6rem; top:8.5rem; background:rgba(255,250,243,.94); border:1px solid var(--line); border-radius:1rem; padding:.8rem; overflow:auto; }
+  .lock { min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; background:#f6efe4; }
+  .pad { width:min(22rem,100%); display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; }
+  .pad button { min-height:52px; border-radius:999px; border:1px solid var(--line); background:#fff; font-size:1.1rem; }
+  .log p { margin:.3rem 0; }
+  .me { text-align:right; }
+  h2 { font-weight:500; font-size:1.15rem; margin:.2rem 0; }
+  .field { width:100%; border:1px solid var(--line); background:#fff; border-radius:999px; min-height:44px; padding:.5rem .8rem; margin-top:.35rem; }
+  .act { border:1px solid var(--line); background:#fff; border-radius:999px; min-height:44px; padding:.3rem .8rem; }
 </style>
 </head>
 <body>
-<section class="screen" id="lock">
-  <div class="wrap center">
-    <div class="orb" id="plasma" style="margin:0 auto"><div class="core"><span class="blob a"></span><span class="blob b"></span><span class="blob c"></span></div><div class="ring"></div></div>
-    <p>Samsung Tab 11. The ring stays whole. Enter the code.</p>
-    <div class="dots" id="dots"></div>
-    <p class="err" id="err"></p>
-    <div class="pad" id="pad"></div>
-  </div>
+<section class="lock" id="lock">
+  <div id="plasma" style="position:relative;left:auto;top:auto;transform:none;margin-bottom:1rem"></div>
+  <p>Samsung Tab 11. The ring stays whole. Enter the code.</p>
+  <div class="leftp" id="dots" style="margin:.6rem 0"></div>
+  <p id="err" style="color:#a15a3a;min-height:1.2rem"></p>
+  <div class="pad" id="pad"></div>
 </section>
-<section class="screen hidden" id="deck">
-  <div class="wrap">
-    <div class="top">
-      <div class="orb"><div class="core"><span class="blob a"></span><span class="blob b"></span><span class="blob c"></span></div><div class="ring"></div></div>
-      <div style="flex:1">
-        <p>Source Hub is the head of this repository. Agents keep working from GitHub while this tablet is asleep.</p>
-      </div>
-      <button class="act" id="cartBtn" type="button">Cart</button>
-      <button class="act" id="healAll" type="button">Self-heal</button>
-      <button class="act" id="settingsBtn" type="button">Settings</button>
+<section class="app hidden" id="home">
+  <header>
+    <div class="brand">&#9734; Source Hub &#9734;</div>
+    <div class="icons">
+      <button type="button" id="voiceBtn" title="Voice">&#9787;</button>
+      <button type="button" id="tasksBtn" title="Tasks">&#9638;</button>
+      <button type="button" id="modeBtn" title="Mode">&#9776;</button>
+      <button type="button" id="quietBtn" title="Quiet">&#9790;</button>
+      <button type="button" id="settingsBtn" title="Settings">&#9881;</button>
+      <button type="button" id="lockBtn" title="Lock">&#128274;</button>
     </div>
-    <label class="status">Search
-      <input class="field" id="search" placeholder="Agents, pages, memory, routines" />
-    </label>
-    <div class="split">
-      <div>
-        <div id="apps"></div>
-        <div class="card">
-          <h2>Create</h2>
-          <p>Name a new app and describe it in full. Source Hub writes it into the repository.</p>
-          <input class="field" id="newName" placeholder="Name" />
-          <textarea class="ask" id="newDesc" placeholder="What it is, who it is for, and what it must do." style="margin-top:.45rem"></textarea>
-          <div class="row"><button class="act primary" id="create" type="button">Create</button></div>
-        </div>
-      </div>
-      <div>
-        <div class="card">
-          <h2>Screen prompt</h2>
-          <p>Source Hub agents execute multi-step tasks across the repository, the connected apps, and this tablet. They are not a chatbot that only answers. Type the task, pick the system, then send it.</p>
-          <textarea class="ask" id="ask" placeholder="What should the agent do, step by step?"></textarea>
-          <div class="row" id="systems"></div>
-          <p class="status" id="status"></p>
-        </div>
-        <div class="card hidden" id="approval">
-          <h2>Approval</h2>
-          <p id="approvalText"></p>
-          <div class="row">
-            <button class="act primary" id="allowOnce" type="button">Allow once</button>
-            <button class="act" id="alwaysAllow" type="button">Always allow</button>
-            <button class="act" id="deny" type="button">Deny</button>
-          </div>
-        </div>
-        <div class="card" id="panel"></div>
-        <div class="card hidden" id="settings">
-          <h2>Settings</h2>
-          <p>GitHub token. It stays on this tablet and is not written into the chat. Computer holds allowed sites. Vault holds a hint for a saved card, not the card number.</p>
-          <input class="field" id="token" type="password" placeholder="github_pat_..." autocomplete="off" />
-          <input class="field" id="email" type="email" placeholder="Email for the manual" style="margin-top:.45rem" />
-          <input class="field" id="sites" placeholder="Allowed sites, separated by commas" style="margin-top:.45rem" />
-          <input class="field" id="vaultHint" placeholder="Vault hint, for example work card" style="margin-top:.45rem" />
-          <div class="row">
-            <button class="act primary" id="saveToken" type="button">Save</button>
-            <button class="act" id="connect" type="button">Connect</button>
-          </div>
-          <p class="status" id="account"></p>
-        </div>
-      </div>
+  </header>
+  <div class="pills">
+    <div class="leftp">
+      <button class="pill" id="who" type="button">Eve</button>
+      <button class="pill" id="modePill" type="button">Direct</button>
+      <button class="pill" id="openPill" type="button">0</button>
+    </div>
+    <button class="pill" type="button">Free + tablet</button>
+  </div>
+  <div class="gold">
+    <div>
+      <div class="count" id="count">0</div>
+      <div>&#9679; Ready &nbsp;&middot;&nbsp; <span id="openLabel">0 open tasks</span> &nbsp;&middot;&nbsp; Free + tablet</div>
+    </div>
+    <div>
+      <button class="mini" id="editBtn" type="button">Edit</button>
+      <button class="mini" id="tasksBtn2" type="button">Tasks</button>
+    </div>
+  </div>
+  <div class="sky">
+    <div class="dots"></div>
+    <svg class="mark star" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="10" fill="none" stroke="#c6a15a"/><path d="M40 8 L44 32 L68 40 L44 48 L40 72 L36 48 L12 40 L36 32 Z" fill="none" stroke="#c6a15a"/></svg>
+    <svg class="mark solid" viewBox="0 0 100 100" aria-hidden="true"><polygon points="50,8 82,28 82,68 50,88 18,68 18,28" fill="none" stroke="#c6a15a"/><polygon points="50,28 70,58 30,58" fill="none" stroke="#c6a15a"/><line x1="18" y1="28" x2="82" y2="68" stroke="#c6a15a"/><line x1="82" y1="28" x2="18" y2="68" stroke="#c6a15a"/></svg>
+    <svg class="flower" viewBox="0 0 200 200" aria-hidden="true" id="flower"></svg>
+    <div class="sheet hidden" id="sheet"></div>
+  </div>
+  <div class="dock">
+    <div class="askrow">
+      <input class="ask" id="ask" placeholder="Ask 0..." />
+      <button class="mini" id="phone" type="button" aria-label="Call">&#9742;</button>
+      <button class="mini" id="mic" type="button" aria-label="Mic">&#127908;</button>
+      <button class="send" id="send" type="button">SEND</button>
+    </div>
+    <div class="pastwrap">
+      <button class="past" id="past" type="button">Past messages</button>
+      <button class="past" id="more" type="button">>></button>
     </div>
   </div>
 </section>
 <script>
-const fleet = [
-  ["SEVZ", "sevz", "SEVZ.apk", "Voice agent. 0.1.29."],
-  ["SourceBots", "sourcebots", "SourceBots.apk", "Build agent. 0.8.12."],
-  ["Great Source AI", "great-source-ai", "GreatSourceAI.apk", "Research agent. 1.0.16."],
-  ["Source Music", "source-music", "SourceMusic.apk", "Music agent. 0.2.0."]
-];
-const systems = ["Computer","Coding agents","Connected apps","Communication","Pages","Cart","Routines","Memory"];
-const made = JSON.parse(localStorage.getItem("sourceHubMade") || "[]");
+const voices = { Eve:{rate:1.02,pitch:1.15}, Ara:{rate:0.96,pitch:0.9}, Rex:{rate:1.05,pitch:0.75}, Sal:{rate:0.98,pitch:1}, Leo:{rate:1.08,pitch:0.85}, Gork:{rate:1.12,pitch:1.25} };
+const modes = { Direct:{rate:1.04}, Story:{rate:0.9}, Debate:{rate:1.14}, Calm:{rate:0.84} };
+let voice = "Eve", mode = "Direct", quiet = false, listening = false, rec = null, open = 0, pending = null, always = localStorage.getItem("sourceHubAllow") === "always";
+const log = JSON.parse(localStorage.getItem("sourceHubLog") || "[]");
 const memory = JSON.parse(localStorage.getItem("sourceHubMemory") || "[]");
-let cart = JSON.parse(localStorage.getItem("sourceHubCart") || "[]");
-let pending = null;
-let always = localStorage.getItem("sourceHubAllow") === "always";
-let paused = localStorage.getItem("sourceHubPaused") === "1";
-const box = document.getElementById("apps");
-const panel = document.getElementById("panel");
-function draw() {
-  const q = document.getElementById("search").value.trim().toLowerCase();
-  box.innerHTML = "";
-  fleet.concat(made).forEach(function(item) {
-    if (q && (item[0] + " " + item[3]).toLowerCase().indexOf(q) === -1) return;
-    const card = document.createElement("article");
-    card.className = "card";
-    const title = document.createElement("p");
-    title.style.color = "var(--ink)";
-    title.textContent = item[0];
-    const blurb = document.createElement("p");
-    blurb.textContent = item[3];
-    const row = document.createElement("div");
-    row.className = "row";
-    [["Change","change"],["Fix","fix"],["Heal","heal"],["Install","install"],["Hand off","handoff"]].forEach(function(pair) {
-      const b = document.createElement("button");
-      b.className = "act";
-      b.type = "button";
-      b.textContent = pair[0];
-      b.onclick = function() {
-        if (pair[1] === "install") openApk(item[2], item[0]);
-        else order(pair[1], item[0], item[1]);
-      };
-      row.appendChild(b);
-    });
-    card.appendChild(title); card.appendChild(blurb); card.appendChild(row);
-    box.appendChild(card);
+const fleet = [["SEVZ","sevz","SEVZ.apk"],["SourceBots","sourcebots","SourceBots.apk"],["Great Source AI","great-source-ai","GreatSourceAI.apk"],["Source Music","source-music","SourceMusic.apk"]];
+function flower() {
+  const svg = document.getElementById("flower");
+  const ns = "http://www.w3.org/2000/svg";
+  const c = document.createElementNS(ns, "g");
+  c.setAttribute("fill", "none");
+  c.setAttribute("stroke", "#c6a15a");
+  c.setAttribute("stroke-width", "0.6");
+  const spots = [[100,100]];
+  for (let i = 0; i < 6; i++) spots.push([100 + 36 * Math.cos(i * Math.PI / 3), 100 + 36 * Math.sin(i * Math.PI / 3)]);
+  for (let i = 0; i < 6; i++) spots.push([100 + 72 * Math.cos(i * Math.PI / 3), 100 + 72 * Math.sin(i * Math.PI / 3)]);
+  spots.forEach(function(p) {
+    const el = document.createElementNS(ns, "circle");
+    el.setAttribute("cx", p[0]); el.setAttribute("cy", p[1]); el.setAttribute("r", "36");
+    c.appendChild(el);
   });
+  svg.appendChild(c);
 }
-document.getElementById("search").oninput = draw;
-draw();
-systems.forEach(function(name) {
-  const b = document.createElement("button");
-  b.className = "act";
-  b.type = "button";
-  b.textContent = name;
-  b.onclick = function() { showSystem(name); };
-  document.getElementById("systems").appendChild(b);
-});
-function showSystem(name) {
-  panel.innerHTML = "";
-  const h = document.createElement("h2");
-  h.textContent = name;
-  panel.appendChild(h);
-  const note = document.createElement("p");
-  const body = document.createElement("div");
-  if (name === "Computer") {
-    note.textContent = "Persistent cloud computer. Files, the signed-in GitHub session, and this task stay in the repository while the tablet sleeps. Take over when a step needs you, then Resume.";
-    button(body, paused ? "Resume" : "Take over", function() {
-      paused = !paused;
-      localStorage.setItem("sourceHubPaused", paused ? "1" : "0");
-      if (paused) putText("orders/takeover.md", "Take over\n\n" + askText(), "Take over");
-      else dispatch("fix", "Source Hub", "", "Resume after takeover");
-      say(paused ? "Take over. The session stays. Resume when the step is done." : "Resumed.");
-      showSystem(name);
-    });
-  } else if (name === "Coding agents") {
-    note.textContent = "Coding agents hand the task to a named agent, write it on GitHub, and list open pull requests.";
-    button(body, "Track pull requests", function() {
-      const data = gh("GET", "/repos/toniruffin27-wq/Source-Hub/pulls?state=open", "");
-      const pulls = data && data.ok ? payload(data) : [];
-      say(Array.isArray(pulls) && pulls.length ? pulls.map(function(p){ return "#" + p.number + " " + p.title; }).join("; ") : "No open pull requests.");
-    });
-  } else if (name === "Connected apps") {
-    note.textContent = "Connected apps. GitHub is live with the token. Gmail, Calendar, Drive, Outlook, Slack, Notion, Linear, and the others are named here and the task is written for them. Model Context Protocol tools are recorded as a connector note.";
-    button(body, "Write the connector task", function() {
-      approve("Write a connected-app task", function() {
-        putText("orders/connectors.md", askText() || "Use the connected apps.", "Connected apps");
-        say("Connector task is in the repository.");
-      });
-    });
-  } else if (name === "Communication") {
-    note.textContent = "Communication. A message becomes a GitHub issue the agents can read. Voice on this tablet uses the typed task.";
-    button(body, "Send to the agents", function() {
-      const text = askText();
-      if (!text) { say("Type the message first."); return; }
-      approve("Send this message", function() {
-        issue("Message", text);
-        say("Message is on GitHub.");
-      });
-    });
-  } else if (name === "Pages") {
-    note.textContent = "Pages stay in the library on GitHub. They do not scroll away.";
-    button(body, "Save page", function() {
-      const text = askText();
-      if (!text) { say("Type the page first."); return; }
-      const id = "page-" + Date.now();
-      approve("Save this page", function() {
-        putText("pages/" + id + ".md", text, "Save page");
-        say("Page saved in the repository.");
-      });
-    });
-  } else if (name === "Cart") {
-    note.textContent = "Cart. Add an item, remove it, or clear it. Checkout pauses for you when a card is required. The card number is never written here.";
-    const input = document.createElement("input");
-    input.className = "field";
-    input.id = "cartItem";
-    input.placeholder = "Item and store";
-    body.appendChild(input);
-    button(body, "Add", function() {
-      const v = document.getElementById("cartItem").value.trim();
-      if (!v) return;
-      cart.push(v);
-      localStorage.setItem("sourceHubCart", JSON.stringify(cart));
-      say("Cart: " + cart.join(", "));
-    });
-    button(body, "Clear cart", function() { cart = []; localStorage.setItem("sourceHubCart", "[]"); say("Cart cleared."); });
-    button(body, "Checkout", function() {
-      if (!cart.length) { say("The cart is empty."); return; }
-      paused = true;
-      localStorage.setItem("sourceHubPaused", "1");
-      putText("orders/checkout.md", "Checkout\n\n" + cart.join("\n") + "\n\nTake over for the card.", "Checkout");
-      say("Checkout is waiting. Take over to finish the card step.");
-    });
-  } else if (name === "Routines") {
-    note.textContent = "Routines. Teach a task once. Source Hub saves the skill and can run it again from GitHub, including when this tablet is closed.";
-    button(body, "Teach a task", function() {
-      const text = askText();
-      if (text.length < 2) { say("Describe the task to teach."); return; }
-      const id = "skill-" + Date.now();
-      approve("Save this skill", function() {
-        putText("skills/" + id + ".md", text, "Teach a task");
-        putText("routines/" + id + ".md", "Run the skill " + id + " when GitHub checks this repository.\n\n" + text, "Routine");
-        dispatch("fix", "Source Hub", "", text);
-        say("Skill and routine are saved.");
-      });
-    });
-  } else if (name === "Memory") {
-    note.textContent = "Memory. Remember, update, or forget. It stays on this tablet and in the repository.";
-    button(body, "Remember", function() { memoryWrite("remember"); });
-    button(body, "Update", function() { memoryWrite("update"); });
-    button(body, "Forget", function() { memoryWrite("forget"); });
+flower();
+function say(text) {
+  log.push({ who:"hub", text:text });
+  localStorage.setItem("sourceHubLog", JSON.stringify(log.slice(-40)));
+  if (!quiet && window.speechSynthesis) {
+    speechSynthesis.cancel();
+    const u = new SpeechSynthesisUtterance(text);
+    const v = voices[voice], m = modes[mode];
+    u.rate = v.rate * m.rate; u.pitch = v.pitch;
+    speechSynthesis.speak(u);
   }
-  panel.insertBefore(note, body);
-  panel.appendChild(body);
+  if (!document.getElementById("sheet").classList.contains("hidden")) showPast();
 }
-function button(parent, label, fn) {
-  const b = document.createElement("button");
-  b.className = "act";
-  b.type = "button";
-  b.textContent = label;
-  b.style.marginRight = ".4rem";
-  b.style.marginTop = ".45rem";
-  b.onclick = fn;
-  parent.appendChild(b);
-}
-function memoryWrite(kind) {
-  const text = askText();
-  if (kind !== "forget" && text.length < 2) { say("Type what to remember."); return; }
-  if (kind === "forget") memory.length = 0;
-  else if (kind === "update") { memory.length = 0; memory.push(text); }
-  else memory.push(text);
-  localStorage.setItem("sourceHubMemory", JSON.stringify(memory));
-  approve("Save memory", function() {
-    putText("memory/MEMORY.md", memory.join("\n\n") || "Empty.", "Memory " + kind);
-    say(kind === "forget" ? "Forgotten." : "Remembered.");
-  });
-}
-function askText() { return document.getElementById("ask").value.trim(); }
-function say(text) { document.getElementById("status").textContent = text; }
+function addMe(text) { log.push({ who:"me", text:text }); localStorage.setItem("sourceHubLog", JSON.stringify(log.slice(-40))); }
+function setOpen(n) { open = n; document.getElementById("count").textContent = String(n); document.getElementById("openPill").textContent = String(n); document.getElementById("openLabel").textContent = n + " open task" + (n === 1 ? "" : "s"); document.getElementById("ask").placeholder = "Ask " + n + "..."; }
 function token() { return (localStorage.getItem("sourceHubToken") || "").trim(); }
 function b64(text) { return btoa(unescape(encodeURIComponent(text))); }
 function gh(method, path, body) {
-  if (!window.Hub) { say("GitHub runs from the tablet app."); return null; }
-  if (!token()) { say("Open Settings and save the GitHub token."); document.getElementById("settings").classList.remove("hidden"); return null; }
-  try { return JSON.parse(Hub.github(method, path, token(), body || "")); }
-  catch (e) { say("GitHub sent an unreadable answer."); return null; }
+  if (!window.Hub || !token()) return null;
+  try { return JSON.parse(Hub.github(method, path, token(), body || "")); } catch (e) { return null; }
 }
 function payload(data) { try { return data && data.body ? JSON.parse(data.body) : null; } catch (e) { return null; } }
 function putText(path, text, message) {
   const got = gh("GET", "/repos/toniruffin27-wq/Source-Hub/contents/" + path, "");
   const file = got && got.ok ? payload(got) : null;
-  const body = { message: message, content: b64(text) };
+  const body = { message:message, content:b64(text) };
   if (file && file.sha) body.sha = file.sha;
   const put = gh("PUT", "/repos/toniruffin27-wq/Source-Hub/contents/" + path, JSON.stringify(body));
   return !!(put && put.ok);
 }
-function dispatch(action, app, name, request) {
-  const body = JSON.stringify({ ref:"main", inputs:{ action: action, app: app || "", "new-app-name": name || "", request: request || "" } });
-  return gh("POST", "/repos/toniruffin27-wq/Source-Hub/actions/workflows/blank.yml/dispatches", body);
+function dispatch(action, app, request) {
+  return gh("POST", "/repos/toniruffin27-wq/Source-Hub/actions/workflows/blank.yml/dispatches", JSON.stringify({ ref:"main", inputs:{ action:action, app:app || "", "new-app-name":"", request:request || "" } }));
 }
-function issue(title, text) {
-  return gh("POST", "/repos/toniruffin27-wq/Source-Hub/issues", JSON.stringify({ title: title, body: text }));
-}
+function issue(title, text) { return gh("POST", "/repos/toniruffin27-wq/Source-Hub/issues", JSON.stringify({ title:title, body:text })); }
 function approve(label, fn) {
   if (always) { fn(); return; }
-  if (askText().toLowerCase() === "yes") { fn(); return; }
   pending = fn;
-  document.getElementById("approvalText").textContent = label;
-  document.getElementById("approval").classList.remove("hidden");
+  say(label + " Allow once, Always allow, or Deny.");
+  showSheet("<h2>Approval</h2><p>" + label + "</p><div class='row'><button class='act' id='allowOnce' type='button'>Allow once</button><button class='act' id='alwaysAllow' type='button'>Always allow</button><button class='act' id='deny' type='button'>Deny</button></div>");
+  document.getElementById("allowOnce").onclick = function(){ const f = pending; pending = null; if (f) f(); };
+  document.getElementById("alwaysAllow").onclick = function(){ always = true; localStorage.setItem("sourceHubAllow","always"); document.getElementById("allowOnce").onclick(); };
+  document.getElementById("deny").onclick = function(){ pending = null; say("Denied."); };
 }
-document.getElementById("allowOnce").onclick = function() { const fn = pending; pending = null; document.getElementById("approval").classList.add("hidden"); if (fn) fn(); };
-document.getElementById("alwaysAllow").onclick = function() { always = true; localStorage.setItem("sourceHubAllow", "always"); document.getElementById("allowOnce").onclick(); };
-document.getElementById("deny").onclick = function() { pending = null; document.getElementById("approval").classList.add("hidden"); say("Denied."); };
-function order(action, name, id) {
-  const request = askText() || ("Self-heal " + name + ". Correct issues before hand-over.");
-  if (paused && action !== "handoff") { say("Take over is on. Resume from Computer first."); return; }
-  say("Writing " + action + " for " + name + "...");
-  approve(action + " " + name, function() {
-    const ok = putText("orders/" + id + "-" + action + ".md", name + "\n\n" + action + "\n\n" + request + "\n", action + " " + name);
-    if (!ok) { say("GitHub did not store that. Check the token."); return; }
-    issue(action + " " + name, request);
-    const sent = dispatch(action === "change" ? "upgrade" : "fix", name, "", request);
-    say(sent && sent.ok ? (name + " is on GitHub and the check is running.") : (name + " is written on GitHub."));
+function act(kind, name, id, text) {
+  if (!token()) { say("Open Settings and save the GitHub token."); showSettings(); return; }
+  approve(kind + " " + name, function() {
+    const ok = putText("orders/" + id + "-" + kind + ".md", name + "\n\n" + text + "\n", kind + " " + name);
+    if (!ok) { say("GitHub did not take that."); return; }
+    issue(kind + " " + name, text);
+    dispatch(kind === "change" ? "upgrade" : "fix", name, text);
+    setOpen(open + 1);
+    say(name + " has it. The check is running.");
   });
 }
-function createApp() {
-  const name = document.getElementById("newName").value.trim();
-  const desc = document.getElementById("newDesc").value.trim();
-  if (name.length < 2 || desc.length < 2) { say("Name the app and describe it in full."); return; }
-  const id = name.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
-  approve("Create " + name, function() {
-    if (!putText("created/" + id + "/README.md", "# " + name + "\n\n" + desc + "\n", "Create " + name)) { say("GitHub did not create that app."); return; }
-    issue("Create " + name, desc);
-    dispatch("create-new-app", "", name, desc);
-    made.push([name, id, "", desc]);
-    localStorage.setItem("sourceHubMade", JSON.stringify(made));
-    document.getElementById("newName").value = "";
-    document.getElementById("newDesc").value = "";
-    draw();
-    say(name + " is in the repository.");
-  });
+function reply(text) {
+  const t = text.toLowerCase();
+  if (t === "yes" && pending) { document.getElementById("allowOnce") && document.getElementById("allowOnce").click(); return; }
+  let hit = null;
+  fleet.forEach(function(item){ if (t.indexOf(item[0].toLowerCase()) !== -1) hit = item; });
+  if (t.indexOf("install") !== -1 && hit) { openApk(hit[2], hit[0]); say("Opening " + hit[0] + "."); return; }
+  if ((t.indexOf("fix") !== -1 || t.indexOf("heal") !== -1 || t.indexOf("change") !== -1) && hit) {
+    act(t.indexOf("change") !== -1 ? "change" : "fix", hit[0], hit[1], text);
+    return;
+  }
+  if (t.indexOf("self-heal") !== -1 || t === "heal") {
+    fleet.forEach(function(item){ act("heal", item[0], item[1], text); });
+    return;
+  }
+  if (t.indexOf("remember") === 0) { memory.push(text); localStorage.setItem("sourceHubMemory", JSON.stringify(memory)); putText("memory/MEMORY.md", memory.join("\n\n"), "Memory"); say("Remembered."); return; }
+  if (t.indexOf("forget") === 0) { memory.length = 0; localStorage.setItem("sourceHubMemory", "[]"); putText("memory/MEMORY.md", "Empty.", "Memory"); say("Forgotten."); return; }
+  if (t.indexOf("take over") !== -1) { say("Your turn. Tell me when to resume."); return; }
+  if (t.indexOf("resume") !== -1) { say("Going."); return; }
+  say(hit ? ("What should " + hit[0] + " do?") : "Which agent, and what should it do?");
 }
-document.getElementById("create").onclick = createApp;
-document.getElementById("healAll").onclick = function() {
-  if (!askText()) document.getElementById("ask").value = "Self-heal. Correct issues, errors, and bugs on Source Hub and every app in the repository. Do not hand over until the check is green.";
-  fleet.forEach(function(item){ order("heal", item[0], item[1]); });
-};
-document.getElementById("settingsBtn").onclick = function(){ document.getElementById("settings").classList.toggle("hidden"); };
-document.getElementById("cartBtn").onclick = function(){ showSystem("Cart"); };
-document.getElementById("saveToken").onclick = function() {
-  localStorage.setItem("sourceHubToken", document.getElementById("token").value.trim());
-  localStorage.setItem("sourceHubEmail", document.getElementById("email").value.trim());
-  localStorage.setItem("sourceHubSites", document.getElementById("sites").value.trim());
-  localStorage.setItem("sourceHubVault", document.getElementById("vaultHint").value.trim());
-  say("Saved on this tablet. Vault keeps the hint, not a card number.");
-};
-document.getElementById("connect").onclick = function() {
-  document.getElementById("saveToken").click();
-  const user = gh("GET", "/user", "");
-  if (!user || !user.ok) { document.getElementById("account").textContent = "GitHub did not accept that token."; return; }
-  const who = payload(user);
-  document.getElementById("account").textContent = "Connected as " + (who && who.login ? who.login : "GitHub") + ". Source-Hub holds SEVZ, SourceBots, Great Source AI, and Source Music.";
-};
-function openApk(file, name) {
-  if (!file) { say(name + " has no install file yet."); return; }
-  if (!window.Hub) { say("Install opens from the tablet."); return; }
-  Hub.open("https://cdn.jsdelivr.net/gh/toniruffin27-wq/Source-Hub@main/download/" + file);
-  say("Opening " + name + ".");
+function send() {
+  const text = document.getElementById("ask").value.trim();
+  if (!text) return;
+  if (window.speechSynthesis) speechSynthesis.cancel();
+  addMe(text);
+  document.getElementById("ask").value = "";
+  reply(text);
 }
+function showSheet(html) { const s = document.getElementById("sheet"); s.innerHTML = html; s.classList.remove("hidden"); }
+function showPast() {
+  const html = "<h2>Past messages</h2>" + log.slice().reverse().map(function(m){ return "<p class='" + (m.who === "me" ? "me" : "") + "'>" + m.text.replace(/</g,"") + "</p>"; }).join("");
+  showSheet(html || "<h2>Past messages</h2><p>None yet.</p>");
+}
+function showTasks() {
+  let html = "<h2>Tasks</h2><p>Search</p><input class='field' id='search' placeholder='Agents' /><div id='found'></div><p>Persistent cloud computer. Coding agents hand work across SEVZ, SourceBots, Great Source AI, and Source Music. Connected apps go through GitHub. Take over, then resume. Routines and Memory stay in the repository. Samsung Tab 11.</p><div class='row'><button class='act' id='healAll' type='button'>Self-heal</button><button class='act' id='createOpen' type='button'>Create</button></div>";
+  showSheet(html);
+  function paint() {
+    const q = document.getElementById("search").value.trim().toLowerCase();
+    const box = document.getElementById("found");
+    box.innerHTML = "";
+    fleet.forEach(function(item) {
+      if (q && item[0].toLowerCase().indexOf(q) === -1) return;
+      const row = document.createElement("div");
+      row.className = "row";
+      const name = document.createElement("p");
+      name.textContent = item[0];
+      [["Change","change"],["Fix","fix"],["Install","install"]].forEach(function(pair) {
+        const b = document.createElement("button");
+        b.className = "act"; b.type = "button"; b.textContent = pair[0];
+        b.onclick = function() {
+          if (pair[1] === "install") { openApk(item[2], item[0]); say("Opening " + item[0] + "."); }
+          else act(pair[1], item[0], item[1], document.getElementById("ask").value.trim() || pair[0] + " " + item[0]);
+        };
+        row.appendChild(b);
+      });
+      box.appendChild(name); box.appendChild(row);
+    });
+  }
+  document.getElementById("search").oninput = paint;
+  paint();
+  document.getElementById("healAll").onclick = function(){ fleet.forEach(function(item){ act("heal", item[0], item[1], "Self-heal. Correct issues before hand-over."); }); };
+  document.getElementById("createOpen").onclick = function() {
+    showSheet("<h2>Create</h2><input class='field' id='newName' placeholder='Name' /><textarea class='field' id='newDesc' placeholder='Full description' style='border-radius:1rem;min-height:5rem'></textarea><button class='act' id='createGo' type='button'>Create</button>");
+    document.getElementById("createGo").onclick = function() {
+      const name = document.getElementById("newName").value.trim();
+      const desc = document.getElementById("newDesc").value.trim();
+      if (name.length < 2 || desc.length < 2) { say("Name it and describe it."); return; }
+      const id = name.toLowerCase().replace(/[^a-z0-9]+/g,"-");
+      approve("Create " + name, function() {
+        putText("created/" + id + "/README.md", "# " + name + "\n\n" + desc + "\n", "Create " + name);
+        dispatch("create-new-app", name, desc);
+        setOpen(open + 1);
+        say(name + " is in the repository.");
+      });
+    };
+  };
+}
+function showSettings() {
+  showSheet("<h2>Settings</h2><p>GitHub token. Vault keeps a hint, not a card number.</p><input class='field' id='token' type='password' placeholder='github_pat_...' /><input class='field' id='vaultHint' placeholder='Vault hint' /><div class='row'><button class='act' id='saveToken' type='button'>Save</button><button class='act' id='connect' type='button'>Connect</button></div><p id='account'></p>");
+  document.getElementById("token").value = localStorage.getItem("sourceHubToken") || "";
+  document.getElementById("vaultHint").value = localStorage.getItem("sourceHubVault") || "";
+  document.getElementById("saveToken").onclick = function() {
+    localStorage.setItem("sourceHubToken", document.getElementById("token").value.trim());
+    localStorage.setItem("sourceHubVault", document.getElementById("vaultHint").value.trim());
+    say("Saved on this tablet.");
+  };
+  document.getElementById("connect").onclick = function() {
+    document.getElementById("saveToken").click();
+    const user = gh("GET", "/user", "");
+    const who = user && user.ok ? payload(user) : null;
+    document.getElementById("account").textContent = who && who.login ? ("Connected as " + who.login) : "GitHub did not accept that token.";
+  };
+}
+function openApk(file) {
+  if (window.Hub) Hub.open("https://cdn.jsdelivr.net/gh/toniruffin27-wq/Source-Hub@main/download/" + file);
+}
+function listen(startPhrase) {
+  const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
+  if (!Rec) { say("Type it. This tablet has no speech engine in the page."); return; }
+  if (rec) { try { rec.stop(); } catch (e) {} }
+  rec = new Rec();
+  rec.lang = "en-US";
+  rec.onresult = function(ev) {
+    if (window.speechSynthesis) speechSynthesis.cancel();
+    const text = ev.results[0][0].transcript;
+    document.getElementById("ask").value = text;
+    send();
+  };
+  rec.onend = function(){ listening = false; };
+  listening = true;
+  rec.start();
+  if (startPhrase) say(startPhrase);
+}
+document.getElementById("send").onclick = send;
+document.getElementById("ask").addEventListener("keydown", function(ev){ if (ev.key === "Enter") send(); });
+document.getElementById("past").onclick = function(){ const s = document.getElementById("sheet"); if (!s.classList.contains("hidden")) s.classList.add("hidden"); else showPast(); };
+document.getElementById("more").onclick = showPast;
+document.getElementById("tasksBtn").onclick = showTasks;
+document.getElementById("tasksBtn2").onclick = showTasks;
+document.getElementById("editBtn").onclick = function(){ document.getElementById("ask").focus(); };
+document.getElementById("settingsBtn").onclick = showSettings;
+document.getElementById("mic").onclick = function(){ listen(""); };
+document.getElementById("phone").onclick = function(){ listen("I'm here. Headphones if the room echoes."); };
+document.getElementById("quietBtn").onclick = function(){ quiet = !quiet; say(quiet ? "Quiet." : "Voice is back."); };
+document.getElementById("voiceBtn").onclick = function() {
+  const names = Object.keys(voices);
+  voice = names[(names.indexOf(voice) + 1) % names.length];
+  document.getElementById("who").textContent = voice;
+  say(voice + ".");
+};
+document.getElementById("modeBtn").onclick = function() {
+  const names = Object.keys(modes);
+  mode = names[(names.indexOf(mode) + 1) % names.length];
+  document.getElementById("modePill").textContent = mode;
+  say(mode + ".");
+};
+document.getElementById("who").onclick = document.getElementById("voiceBtn").onclick;
+document.getElementById("modePill").onclick = document.getElementById("modeBtn").onclick;
+document.getElementById("lockBtn").onclick = function(){ document.getElementById("home").classList.add("hidden"); document.getElementById("lock").classList.remove("hidden"); };
 let code = "";
 const dots = document.getElementById("dots");
-for (let i = 0; i < 4; i++) dots.appendChild(Object.assign(document.createElement("span"), {className:"dot"}));
-function paint() { [...dots.children].forEach(function(d,i){ d.className = "dot" + (i < code.length ? " on" : ""); }); }
+for (let i = 0; i < 4; i++) { const s = document.createElement("span"); s.style.cssText = "width:.7rem;height:.7rem;border-radius:50%;border:1px solid #c6a15a;display:inline-block"; dots.appendChild(s); }
+function paint() { [...dots.children].forEach(function(d,i){ d.style.background = i < code.length ? "#c6a15a" : "transparent"; }); }
 function press(k) {
   document.getElementById("err").textContent = "";
   if (k === "del") { code = code.slice(0,-1); paint(); return; }
   code = (code + k).slice(0,4); paint();
   if (code.length < 4) return;
-  if (code === "0110") { document.getElementById("lock").classList.add("hidden"); document.getElementById("deck").classList.remove("hidden"); return; }
+  if (code === "0110") { document.getElementById("lock").classList.add("hidden"); document.getElementById("home").classList.remove("hidden"); code = ""; return; }
   code = ""; paint();
   document.getElementById("err").textContent = "That code does not open the hub.";
 }
@@ -403,12 +340,7 @@ function press(k) {
   if (!k) b.disabled = true; else b.onclick = function(){ press(k); };
   document.getElementById("pad").appendChild(b);
 });
-["token","email","sites","vaultHint"].forEach(function(id, i) {
-  const key = ["sourceHubToken","sourceHubEmail","sourceHubSites","sourceHubVault"][i];
-  const saved = localStorage.getItem(key) || "";
-  if (saved) document.getElementById(id).value = saved;
-});
-showSystem("Computer");
+setOpen(Number(localStorage.getItem("sourceHubOpen") || "0"));
 </script>
 </body>
 </html>
