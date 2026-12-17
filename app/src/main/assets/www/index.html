@@ -5,14 +5,14 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
 <title>Source Hub</title>
 <style>
-  :root { --ink:#3a2e1e; --gold:#c6a15a; --gold-2:#e7d39a; --line:#e4d3a4; --cream:#fffaf1; }
+  :root { --ink:#1A1A1A; --gold:#9A741E; --gold-2:#E9CF83; --line:#E0D4C6; --cream:#FFFDF8; --me:#C75A0E; --hub:#EEEFF1; --sky:#7EC8F0; --dusk:#FAD6A0; --me-ink:#FFFFFF; --hub-ink:#1A1A1A; }
   * { box-sizing:border-box; }
   html, body { margin:0; height:100%; color:var(--ink); font-family:Georgia, "Times New Roman", serif; }
-  body { background:#f6efe4; }
+  body { background:var(--cream); }
   button, input, textarea, select { font:inherit; color:inherit; }
   button { cursor:pointer; }
   .hidden { display:none !important; }
-  .app { min-height:100vh; display:flex; flex-direction:column; background:linear-gradient(#f7f1e6, #f4e7d4 18%, #d9ebf4 18%, #f6d7c4 72%, #f8e3d2); }
+  .app { min-height:100vh; display:flex; flex-direction:column; background:linear-gradient(var(--sky), var(--dusk) 70%, var(--cream)); }
   .sky { position:relative; flex:1; min-height:0; overflow:hidden; }
   header { background:#fffaf3; border-bottom:1px solid var(--line); padding:.55rem .8rem; display:flex; align-items:center; justify-content:space-between; }
   .brand { font-style:italic; letter-spacing:.04em; font-size:1.35rem; color:#9a7a3a; }
@@ -35,9 +35,14 @@
   .send { background:linear-gradient(#f0d78a, #c6963e); border-color:#c6963e; padding:0 1rem; font-family:sans-serif; letter-spacing:.08em; }
   .pastwrap { display:flex; justify-content:center; gap:.4rem; margin-top:.45rem; }
   .sheet { position:absolute; left:.6rem; right:.6rem; bottom:.6rem; top:8.5rem; background:rgba(255,250,243,.94); border:1px solid var(--line); border-radius:1rem; padding:.8rem; overflow:auto; }
-  .lock { min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; background:#f6efe4; }
+  .lock { min-height:100vh; display:flex; flex-direction:column; align-items:center; justify-content:center; background:linear-gradient(var(--sky), var(--dusk)); }
   .pad { width:min(22rem,100%); display:grid; grid-template-columns:repeat(3,1fr); gap:.5rem; }
   .pad button { min-height:52px; border-radius:999px; border:1px solid var(--line); background:#fff; font-size:1.1rem; }
+  .thread { position:absolute; inset:0; overflow:auto; padding:.8rem .7rem 1rem; display:flex; flex-direction:column; gap:.45rem; }
+  .bubble { margin:0; max-width:80%; padding:.7rem .9rem; border-radius:1.15rem; line-height:1.4; }
+  .bubble.me, .log p.me { align-self:flex-end; background:var(--me); color:var(--me-ink); }
+  .bubble.hub, .log p.hub { align-self:flex-start; background:var(--hub); color:var(--hub-ink); }
+  .swatch { width:3rem; height:2.4rem; padding:0; border:1px solid var(--line); background:#fff; }
   .log p { margin:.3rem 0; }
   .me { text-align:right; }
   h2 { font-weight:500; font-size:1.15rem; margin:.2rem 0; }
@@ -90,6 +95,7 @@
     <svg class="mark star" viewBox="0 0 80 80" aria-hidden="true"><circle cx="40" cy="40" r="10" fill="none" stroke="#c6a15a"/><path d="M40 8 L44 32 L68 40 L44 48 L40 72 L36 48 L12 40 L36 32 Z" fill="none" stroke="#c6a15a"/></svg>
     <svg class="mark solid" viewBox="0 0 100 100" aria-hidden="true"><polygon points="50,8 82,28 82,68 50,88 18,68 18,28" fill="none" stroke="#c6a15a"/><polygon points="50,28 70,58 30,58" fill="none" stroke="#c6a15a"/><line x1="18" y1="28" x2="82" y2="68" stroke="#c6a15a"/><line x1="82" y1="28" x2="18" y2="68" stroke="#c6a15a"/></svg>
     <svg class="flower" viewBox="0 0 200 200" aria-hidden="true" id="flower"></svg>
+    <div class="thread" id="thread"></div>
     <div class="sheet hidden" id="sheet"></div>
   </div>
   <div class="dock">
@@ -257,9 +263,44 @@ function onHeard(text) {
   document.getElementById("ask").value = text;
   send();
 }
+function paintThread() {
+  const box = document.getElementById("thread");
+  if (!box) return;
+  box.innerHTML = "";
+  log.slice(-16).forEach(function(m) {
+    const p = document.createElement("p");
+    p.className = "bubble " + (m.who === "me" ? "me" : "hub");
+    p.textContent = m.text;
+    box.appendChild(p);
+  });
+  box.scrollTop = box.scrollHeight;
+}
+function hexOk(value, fallback) { return /^#[0-9a-fA-F]{6}$/.test(value || "") ? value : fallback; }
+function contrast(hex) {
+  const n = parseInt(hex.slice(1), 16);
+  const y = (((n >> 16) & 255) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000;
+  return y > 150 ? "#1A1A1A" : "#FFFFFF";
+}
+const colorDefaults = { me:"#C75A0E", hub:"#EEEFF1", sky:"#7EC8F0", dusk:"#FAD6A0" };
+function savedColors() {
+  try {
+    const raw = JSON.parse(localStorage.getItem("sourceHubColors") || "");
+    return { me:hexOk(raw.me, colorDefaults.me), hub:hexOk(raw.hub, colorDefaults.hub), sky:hexOk(raw.sky, colorDefaults.sky), dusk:hexOk(raw.dusk, colorDefaults.dusk) };
+  } catch (e) { return colorDefaults; }
+}
+function applyColors(c) {
+  const root = document.documentElement.style;
+  root.setProperty("--me", c.me);
+  root.setProperty("--hub", c.hub);
+  root.setProperty("--sky", c.sky);
+  root.setProperty("--dusk", c.dusk);
+  root.setProperty("--me-ink", contrast(c.me));
+  root.setProperty("--hub-ink", contrast(c.hub));
+}
 function say(text) {
   log.push({ who:"hub", text:text });
   localStorage.setItem("sourceHubLog", JSON.stringify(log.slice(-40)));
+  paintThread();
   if (quiet) { if (!document.getElementById("sheet").classList.contains("hidden")) showPast(); return; }
   if (window.Hub && Hub.speak) Hub.speak(text, voice, modes[mode].rate, 1);
   else if (window.speechSynthesis) {
@@ -270,7 +311,7 @@ function say(text) {
   }
   if (!document.getElementById("sheet").classList.contains("hidden")) showPast();
 }
-function addMe(text) { log.push({ who:"me", text:text }); localStorage.setItem("sourceHubLog", JSON.stringify(log.slice(-40))); }
+function addMe(text) { log.push({ who:"me", text:text }); localStorage.setItem("sourceHubLog", JSON.stringify(log.slice(-40))); paintThread(); }
 function setOpen(n) { open = n; document.getElementById("count").textContent = String(n); document.getElementById("openPill").textContent = String(n); document.getElementById("openLabel").textContent = n + " open task" + (n === 1 ? "" : "s"); document.getElementById("ask").placeholder = "Ask " + n + "..."; }
 function token() { return (localStorage.getItem("sourceHubToken") || "").trim(); }
 function b64(text) { return btoa(unescape(encodeURIComponent(text))); }
@@ -365,7 +406,7 @@ function send() {
 }
 function showSheet(html) { const s = document.getElementById("sheet"); s.innerHTML = html; s.classList.remove("hidden"); }
 function showPast() {
-  const html = "<h2>Past messages</h2>" + log.slice().reverse().map(function(m){ return "<p class='" + (m.who === "me" ? "me" : "") + "'>" + m.text.replace(/</g,"") + "</p>"; }).join("");
+  const html = "<h2>Past messages</h2>" + log.slice().reverse().map(function(m){ return "<p class='" + (m.who === "me" ? "me" : "hub") + "'>" + m.text.replace(/</g,"") + "</p>"; }).join("");
   showSheet(html || "<h2>Past messages</h2><p>None yet.</p>");
 }
 function showTasks() {
@@ -422,13 +463,35 @@ function showTasks() {
   };
 }
 function showSettings() {
-  showSheet("<h2>Settings</h2><p>GitHub token. Vault keeps a hint, not a card number.</p><input class='field' id='token' type='password' placeholder='github_pat_...' /><input class='field' id='vaultHint' placeholder='Vault hint' /><div class='row'><button class='act' id='saveToken' type='button'>Save</button><button class='act' id='connect' type='button'>Connect</button></div><p id='account'></p>");
+  const colors = savedColors();
+  showSheet("<h2>Settings</h2><p>GitHub token. Vault keeps a hint, not a card number.</p><input class='field' id='token' type='password' placeholder='github_pat_...' /><input class='field' id='vaultHint' placeholder='Vault hint' /><h2>Chat colors</h2><p>Your messages, Source Hub, the sky, and the dusk. Great Source AI is the starting set.</p><div class='row'><label>Mine <input class='swatch' id='colorMe' type='color' /></label><label>Source Hub <input class='swatch' id='colorHub' type='color' /></label><label>Sky <input class='swatch' id='colorSky' type='color' /></label><label>Dusk <input class='swatch' id='colorDusk' type='color' /></label></div><div class='row'><button class='act' id='saveToken' type='button'>Save</button><button class='act' id='connect' type='button'>Connect</button><button class='act' id='colorGsai' type='button'>Great Source AI</button></div><p id='account'></p>");
   document.getElementById("token").value = localStorage.getItem("sourceHubToken") || "";
   document.getElementById("vaultHint").value = localStorage.getItem("sourceHubVault") || "";
+  document.getElementById("colorMe").value = colors.me;
+  document.getElementById("colorHub").value = colors.hub;
+  document.getElementById("colorSky").value = colors.sky;
+  document.getElementById("colorDusk").value = colors.dusk;
+  function readColors() {
+    return { me:document.getElementById("colorMe").value, hub:document.getElementById("colorHub").value, sky:document.getElementById("colorSky").value, dusk:document.getElementById("colorDusk").value };
+  }
+  ["colorMe","colorHub","colorSky","colorDusk"].forEach(function(id) {
+    document.getElementById(id).oninput = function(){ applyColors(readColors()); };
+  });
   document.getElementById("saveToken").onclick = function() {
     localStorage.setItem("sourceHubToken", document.getElementById("token").value.trim());
     localStorage.setItem("sourceHubVault", document.getElementById("vaultHint").value.trim());
+    localStorage.setItem("sourceHubColors", JSON.stringify(readColors()));
+    applyColors(readColors());
     say("Saved on this tablet.");
+  };
+  document.getElementById("colorGsai").onclick = function() {
+    document.getElementById("colorMe").value = colorDefaults.me;
+    document.getElementById("colorHub").value = colorDefaults.hub;
+    document.getElementById("colorSky").value = colorDefaults.sky;
+    document.getElementById("colorDusk").value = colorDefaults.dusk;
+    applyColors(colorDefaults);
+    localStorage.setItem("sourceHubColors", JSON.stringify(colorDefaults));
+    say("Chat colors are back to Great Source AI.");
   };
   document.getElementById("connect").onclick = function() {
     document.getElementById("saveToken").click();
@@ -935,6 +998,8 @@ function press(k) {
   document.getElementById("pad").appendChild(b);
 });
 bootPlatform();
+applyColors(savedColors());
+paintThread();
 setInterval(function () {
   if (!platform) return;
   const result = platform.run("tick", { now: Date.now() }, bridge());

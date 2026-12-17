@@ -92,7 +92,7 @@ Tap a connector to open it. Tokens go in the vault. The chat never shows the tok
 
 ## Settings
 
-Settings holds the GitHub token and a vault hint. Connect checks the token against GitHub. The token stays on the tablet.
+Settings holds the GitHub token, a vault hint, and the chat colors. Mine, Source Hub, Sky, and Dusk change as soon as you pick them. Save keeps them on this tablet. Great Source AI puts the original sky, dusk, orange, and gray back. Connect checks the token against GitHub and says whether SEVZ, SourceBots, and Great Source AI answered. The token stays on the tablet.
 
 ## What this build does not pretend to do
 

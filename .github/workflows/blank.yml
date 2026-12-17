@@ -112,7 +112,8 @@ jobs:
               "toniruffin27-wq/sevz" \
               "toniruffin27-wq/sourcebots" \
               "toniruffin27-wq/great-source-ai" \
-              "drive.google.com"
+              "drive.google.com" \
+              "Chat colors"
             do
               grep -q "$needle" "$html" || { echo "::error::Pass $pass missing $needle"; exit 1; }
             done
