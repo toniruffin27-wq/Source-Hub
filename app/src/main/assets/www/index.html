@@ -62,6 +62,7 @@
       <button type="button" id="modeBtn" title="Mode">&#9776;</button>
       <button type="button" id="quietBtn" title="Quiet">&#9790;</button>
       <button type="button" id="settingsBtn" title="Settings">&#9881;</button>
+      <button type="button" id="listBtn" title="List">List</button>
       <button type="button" id="lockBtn" title="Lock">&#128274;</button>
     </div>
   </header>
@@ -103,6 +104,79 @@
     </div>
   </div>
 </section>
+<div id="spec" class="hidden">
+<h2>1. Persistent Cloud Computer & Browser Execution</h2>
+<p>Every user's agents share a persistent cloud computer (running in cloud infrastructure, with each user's work isolated in a dedicated Firecracker microVM) equipped with a browser, filesystem, and terminal/command line:</p>
+<p>Autonomous Web & UI Navigation: Agents can browse websites, click through interfaces, fill out forms, read screens, and move data between applications, including websites or tools that lack clean APIs or MCP integrations.</p>
+<p>Persistent State Across Sessions: Files saved to the cloud computer, browser sessions, logged-in states, preferences, and memories persist between tasks and sessions, allowing work to continue while your local device is asleep or offline.</p>
+<p>Multiple Screens & Live Viewing: Each agent can have its own screen so multiple agents run concurrently, and users can open the computer view to watch an agent work live.</p>
+<p>Human Takeover & Handoff: When a task hits a step requiring human intervention, such as single sign-on (SSO), a passkey, a CAPTCHA the agent cannot bypass, a QR code, a bank card verification, or an approval on another device, the agent can hand control of the computer over to you (Take control / Take over). Once you complete the step, you tell the agent to resume, and the authenticated session remains available.</p>
+<p>Local Machine Execution (via Desktop App): Through the desktop app (macOS and Windows), an agent can run commands on your local machine, read files, and transfer files between its cloud computer and your local computer, subject to user and admin execution ceilings and approval prompts.</p>
+<p>Custom CA Certificates & Network/Enterprise Controls: Users can manage trusted CA certificates in Settings under Computer, while Enterprise environments can configure network policies, allowed/blocked sites, local egress routing, sudo permissions, and inference hooks.</p>
+<button class="act" type="button" data-do="computer">Take control / Take over</button>
+<h2>2. Multi-Agent Coordination, Delegation & Coding Agents</h2>
+<p>Parallel Execution & Handoffs: Multiple named agents can run simultaneously and pass work to one another.</p>
+<p>Shared Session State Across Personal Agents: Because personal agents share a user-scoped cloud computer, a login session established by one agent can be reused by your other agents on that account.</p>
+<p>Cross-Team Messaging: Agents can discover and message allowed agents on other teams, and teammates can react to messages in chats or task threads to wake a Team agent.</p>
+<p>Coding & Repository Workflows: Agents can hand off software development tasks to cloud coding agents and attach the results to their replies, prompt you to connect a code repository when a task requires one and resume afterward, and track pull request updates (such as merges).</p>
+<button class="act" type="button" data-do="agents">Open the agents</button>
+<button class="act" type="button" data-do="pulls">Track pull requests</button>
+<h2>3. Connected Apps, MCP & External Integrations</h2>
+<p>Source Hub connects directly to external platforms, acting through native connectors when available rather than clicking around a UI, and support custom tools via Model Context Protocol (MCP) servers and APIs:</p>
+<p>Productivity & Office Suites: Gmail, Google Calendar, Google Drive, Google Docs/Slides workflows, Outlook (including reacting to incoming Outlook mail, downloading attachments, and saving messages as .eml files), Microsoft Teams, OneDrive, SharePoint, OneNote, and Granola meeting notes.</p>
+<p>Work, Project & Ops Tools: Slack, Notion, Linear, GitHub, Sentry, PagerDuty, Greenhouse, and Salesforce.</p>
+<p>Apple Ecosystem Integrations: Works with Apple Home, Reminders, Location, Contacts, Alarms, and Calendar, plus iOS features like the iPhone Action Button.</p>
+<p>Tailscale Status Checks: Can inspect Tailscale status and flag tailnet devices running older Tailscale versions that prevent post-quantum encryption.</p>
+<p>Shared Logins on Team Agents: Team managers can configure shared app logins so team members can use those connected accounts through the agent.</p>
+<button class="act" type="button" data-do="connect">Write the connector task</button>
+<h2>4. Communication: Calls, Voice, Meetings, Email & Messaging</h2>
+<p>Phone Calls & Voice Notes: You can call an agent or send voice notes to assign tasks. Agents can also place calls or ring you so you can take over a call (calling from a number in your country), while respecting Do Not Call restrictions.</p>
+<p>Live Video Meetings (Google Meet, Zoom, Microsoft Teams): Agents can join calls (either on demand from a meeting link, automatically via calendar, or via a routine), transcribe conversations, answer questions in meeting chat (including private Zoom chat), recognize the names of your other agents spoken in meetings, and produce post-call summaries, transcripts, and action items.</p>
+<p>Dedicated Email Address: An agent can have its own email address (using a two-word plus two-digit format for new addresses), receive emails from specified senders or domains, and trigger routines when mail arrives.</p>
+<p>Chat & Messaging Platforms: Agents work across desktop (macOS and Windows), mobile (iOS and Android), Slack, iMessage, and X.</p>
+<p>X Platform Capabilities: Agents can search for live X Spaces on specific topics, create and manage X Lists, assist with creator workflows, and handle X-related tasks when connected.</p>
+<p>Point and Chat: On macOS, Point and Chat lets you trigger an agent from the menu bar or keyboard shortcut to point at anything on your screen and ask questions or start work in context, including during voice calls.</p>
+<button class="act" type="button" data-do="meet">Hand off the meeting</button>
+<button class="act" type="button" data-do="listen">Start voice</button>
+<h2>5. Content Creation: Pages, Web Apps, Images, Video & Media</h2>
+<p>Pages (Persistent Visual Reports & Dashboards): Agents create Pages, lasting visual documents, reports, trackers, and dashboards stored in the Library rather than scrolling away in chat. Pages can include formatted text, tables, brand-colored styling, and generated/saved images. Interactive street maps for places, spots, and routes. Interactive filters, tabs, switches, and action buttons that trigger routines or create items in connected apps (such as Linear issues). Live data updates (with viewer choice between live data and a saved snapshot) or scheduled/event-driven updates, plus targeted edits via chat or comments on specific page elements (such as a single chart).</p>
+<p>Building & Publishing Web Apps: Agents can build and publish web apps directly from chat, complete with a Publish card, an App secrets card, and an Apps section in the Library.</p>
+<p>Decks, Documents & Media Generation: Agents can draft presentations/decks, generate images and videos (including via image/video models and subagents), and handle file transfers (such as large videos and multi-file messages).</p>
+<button class="act" type="button" data-do="page">Save page</button>
+<h2>6. Shopping, Bookings, Travel & Commerce</h2>
+<p>In-Chat Cart & Checkout: When products support it, items can be added to a chat cart (tracked via a Cart button in the chat header, grouped by store), with options to check out, remove items, clear the cart, or cancel checkout.</p>
+<p>Payments & Fraud Confirmation: Agents can fill in saved payment cards at checkout when authorized, confirm verified post-order fraud-check emails so orders proceed, and interact with approved payments.</p>
+<p>Flight Search & Reservations: Agents support flight searches (up to documented rate limits such as 60 per hour and 200 per day) and booking/reservation routines (such as restaurant reservations, which pause upon booking or after repeated site blocks and report the reason).</p>
+<button class="act" type="button" data-do="cart">Cart</button>
+<button class="act" type="button" data-do="flight">Flight or reservation</button>
+<h2>7. Skills, Routines, Triggers & Memory</h2>
+<p>Skills: Reusable instructions saved by an agent so it can repeat a workflow consistently. Using Teach a task in a one-to-one chat's computer view, you can demonstrate a browser workflow once and have the agent record it into a reusable skill.</p>
+<p>Routines & Automated Triggers: Agents can run workflows automatically on a schedule or when triggered by events across connected tools, running in the cloud even when your laptop is closed. Supported event triggers include Slack, GitHub pull request lifecycle events (opened, updated, merged, closed), reviews/comments/threads, issue assignments, and CI pass/fail status, Linear and Sentry, PagerDuty, email and webhooks, and watching apps or web pages.</p>
+<p>Memory: Agents retain preferences, context, and learned details across sessions, which you can ask an agent to remember, update, or forget.</p>
+<button class="act" type="button" data-do="skill">Teach a task</button>
+<button class="act" type="button" data-do="memory">Remember</button>
+<h2>8. Security, Vault, Secrets & Approval Controls</h2>
+<p>Vault: Encrypts saved logins, payment cards, and contact info at the account level so agents can fill credentials into web pages or check out by reference without exposing raw passwords in chat. Vault entries can include usage Hints (such as specifying a card for work purchases), and cards can also be saved from a photo or Secure Form. Personal Vault items are not available to Team agents, which manage their own logins/secrets separately.</p>
+<p>Secure Forms & Secret Cards: When a site or task requires sensitive input or an API key, agents use Secure Forms (filling directly into the target site without exposing the value to the agent) or secure secret cards (keeping API keys out of chat).</p>
+<p>1Password Integration: Agents can use logins approved through 1Password.</p>
+<p>Approvals & Auto Review: Risky actions can surface approval cards where you can choose Allow once, Always allow, or Deny (and replying "yes" in chat can approve a single open approval card). An independent review model called Auto Review evaluates risky actions alongside personal rules and Enterprise team/group rules (Ask first vs. Allow automatically), with admins able to enforce Auto Review and govern permissions across teams and groups.</p>
+<button class="act" type="button" data-do="vault">Open Vault</button>
+<h2>Conversation style, cadence, and vocal tones</h2>
+<p>Continuous Full-Duplex Speech-to-Speech Flow: Rather than operating as a rigid, stop-start request-then-response pipeline, Source Hub uses a full-duplex speech-to-speech engine. This continuous loop allows listening, reasoning, and speaking to overlap naturally without forcing the speaker to wait for an explicit handoff cue.</p>
+<p>Reduced Hesitation Gaps & Low-Latency Turn-Taking: The real-time pipeline minimizes awkward dead air and hesitation pauses between turns.</p>
+<p>Background Reasoning Without Stalling Dialogue: An integrated reasoning layer executes thinking and tool/data lookups in the background while keeping conversational flow moving.</p>
+<p>Interruption & Barge-In Handling: Because the engine operates continuously rather than locking into a one-way turn, users can interrupt, redirect, or pivot mid-thought without breaking the conversational rhythm. Using headphones is recommended in noisy or reflective spaces.</p>
+<p>Direct, Unvarnished & Low-Hedging: Source Hub agents default to a direct, punchy conversational style rather than overly cautious corporate boilerplate or repetitive disclaimers.</p>
+<p>Controlled Unpredictability & Natural Texture: Conversations can include dry humor, sharp wit, playful phrasing, or spontaneous conversational pivots.</p>
+<p>Confident Prosody Regardless of Uncertainty: In spoken delivery, agents tend to project steady confidence across both verified facts and tentative or evolving information, whereas text responses more visibly signal nuance, caveats, or uncertainty.</p>
+<p>Dynamic Pacing & Vocal Energy: Source Hub varies rhythm, emphasis, speech energy, and pacing dynamically across a conversation rather than speaking in a flat monotone.</p>
+<p>Mid-Conversation Code-Switching: Voice agents can switch languages mid-conversation when needed.</p>
+<p>Distinct Base Voices & Personas: Eve, Ara, Rex, Sal, Leo, and Gork.</p>
+<p>Selectable Conversational Modes: Direct, Story, Debate, and Calm shape the pace. The catalog also names assistant, meditation, storyteller, motivation, and debate.</p>
+<p>Autonomous Task & Call Execution: Beyond answering back-and-forth prompts, agents can conduct structured autonomous conversations and hand off when a step needs a person.</p>
+<p>Agent-to-Agent Handoffs & Escalation: When a conversation crosses boundaries, agents can hand off work or transfer to you according to the approval rules.</p>
+</div>
+
 <script>
 const voices = { Eve:{rate:1.02,pitch:1.15}, Ara:{rate:0.96,pitch:0.9}, Rex:{rate:1.05,pitch:0.75}, Sal:{rate:0.98,pitch:1}, Leo:{rate:1.08,pitch:0.85}, Gork:{rate:1.12,pitch:1.25} };
 const modes = { Direct:{rate:1.04}, Story:{rate:0.9}, Debate:{rate:1.14}, Calm:{rate:0.84} };
@@ -171,6 +245,7 @@ function approve(label, fn) {
   document.getElementById("deny").onclick = function(){ pending = null; say("Denied."); };
 }
 function act(kind, name, id, text) {
+  if (held) { say("Take control / Take over is still on. Say resume when that step is done."); return; }
   if (!token()) { say("Open Settings and save the GitHub token."); showSettings(); return; }
   approve(kind + " " + name, function() {
     const ok = putText("orders/" + id + "-" + kind + ".md", name + "\n\n" + text + "\n", kind + " " + name);
@@ -197,8 +272,9 @@ function reply(text) {
   }
   if (t.indexOf("remember") === 0) { memory.push(text); localStorage.setItem("sourceHubMemory", JSON.stringify(memory)); putText("memory/MEMORY.md", memory.join("\n\n"), "Memory"); say("Remembered."); return; }
   if (t.indexOf("forget") === 0) { memory.length = 0; localStorage.setItem("sourceHubMemory", "[]"); putText("memory/MEMORY.md", "Empty.", "Memory"); say("Forgotten."); return; }
-  if (t.indexOf("take over") !== -1) { say("Your turn. Tell me when to resume."); return; }
-  if (t.indexOf("resume") !== -1) { say("Going."); return; }
+  if (t.indexOf("take over") !== -1 || t.indexOf("take control") !== -1) { hold("takeover", text); return; }
+  if (t.indexOf("resume") !== -1) { held = false; say("Going."); return; }
+  if (held) { say("Take control / Take over is still on. Say resume when that step is done."); return; }
   say(hit ? ("What should " + hit[0] + " do?") : "Which agent, and what should it do?");
 }
 function send() {
@@ -277,21 +353,65 @@ function showSettings() {
 function openApk(file) {
   if (window.Hub) Hub.open("https://cdn.jsdelivr.net/gh/toniruffin27-wq/Source-Hub@main/download/" + file);
 }
+let held = false;
+function hold(title, text) {
+  held = true;
+  putText("orders/" + title + ".md", text + "\n\nTake control / Take over\n", title);
+  say("Take control / Take over. Finish that step, then say resume.");
+}
+function runDo(kind) {
+  const text = document.getElementById("ask").value.trim();
+  if (kind === "computer") { hold("computer", text || "Take control / Take over"); return; }
+  if (kind === "agents") { showTasks(); return; }
+  if (kind === "pulls") {
+    const data = gh("GET", "/repos/toniruffin27-wq/Source-Hub/pulls?state=all&per_page=10", "");
+    const pulls = data && data.ok ? payload(data) : [];
+    say(Array.isArray(pulls) && pulls.length ? pulls.map(function(item){ return "#" + item.number + " " + item.title; }).join("; ") : "No pull requests.");
+    return;
+  }
+  if (kind === "connect") { approve("Write the connector task", function(){ putText("orders/connectors.md", text || "Use the connected apps.", "Connected apps"); say("Connector task is in the repository."); }); return; }
+  if (kind === "meet") { hold("meeting", text || "Live video meeting"); return; }
+  if (kind === "listen") { listen(""); return; }
+  if (kind === "page") {
+    if (!text) { say("Type the page first."); return; }
+    approve("Save page", function(){ putText("pages/page-" + Date.now() + ".md", text, "Save page"); say("Page saved in the Library."); });
+    return;
+  }
+  if (kind === "cart") { hold("checkout", text || "Checkout. The card stays with you."); return; }
+  if (kind === "flight") { hold("reservation", text || "Flight or reservation"); return; }
+  if (kind === "skill") {
+    if (!text) { say("Describe the task to teach."); return; }
+    approve("Teach a task", function(){ const id = "skill-" + Date.now(); putText("skills/" + id + ".md", text, "Teach a task"); putText("routines/" + id + ".md", text, "Routine"); say("Skill and routine are saved."); });
+    return;
+  }
+  if (kind === "memory") {
+    if (!text) { say("Type what to remember."); return; }
+    memory.push(text);
+    localStorage.setItem("sourceHubMemory", JSON.stringify(memory));
+    putText("memory/MEMORY.md", memory.join("\n\n"), "Memory");
+    say("Remembered.");
+    return;
+  }
+  if (kind === "vault") { showSettings(); return; }
+}
 function listen(startPhrase) {
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
   if (!Rec) { say("Type it. This tablet has no speech engine in the page."); return; }
-  if (rec) { try { rec.stop(); } catch (e) {} }
+  if (listening && rec) { listening = false; try { rec.stop(); } catch (e) {} return; }
   rec = new Rec();
   rec.lang = "en-US";
+  rec.continuous = true;
+  rec.interimResults = true;
   rec.onresult = function(ev) {
-    if (window.speechSynthesis) speechSynthesis.cancel();
-    const text = ev.results[0][0].transcript;
-    document.getElementById("ask").value = text;
+    const last = ev.results[ev.results.length - 1];
+    if (window.speechSynthesis && speechSynthesis.speaking) speechSynthesis.cancel();
+    if (!last.isFinal) return;
+    document.getElementById("ask").value = last[0].transcript;
     send();
   };
-  rec.onend = function(){ listening = false; };
+  rec.onend = function(){ if (listening) { try { rec.start(); } catch (e) { listening = false; } } };
   listening = true;
-  rec.start();
+  try { rec.start(); } catch (e) { listening = false; say("Type it. Speech did not start."); return; }
   if (startPhrase) say(startPhrase);
 }
 document.getElementById("send").onclick = send;
@@ -302,6 +422,8 @@ document.getElementById("tasksBtn").onclick = showTasks;
 document.getElementById("tasksBtn2").onclick = showTasks;
 document.getElementById("editBtn").onclick = function(){ document.getElementById("ask").focus(); };
 document.getElementById("settingsBtn").onclick = showSettings;
+document.getElementById("listBtn").onclick = function(){ showSheet(document.getElementById("spec").innerHTML); };
+document.getElementById("sheet").addEventListener("click", function(ev){ const btn = ev.target.closest("[data-do]"); if (!btn) return; runDo(btn.getAttribute("data-do")); });
 document.getElementById("mic").onclick = function(){ listen(""); };
 document.getElementById("phone").onclick = function(){ listen("I'm here. Headphones if the room echoes."); };
 document.getElementById("quietBtn").onclick = function(){ quiet = !quiet; say(quiet ? "Quiet." : "Voice is back."); };
