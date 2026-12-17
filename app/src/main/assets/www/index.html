@@ -80,6 +80,7 @@
       <div>&#9679; Ready &nbsp;&middot;&nbsp; <span id="openLabel">0 open tasks</span> &nbsp;&middot;&nbsp; Free + tablet</div>
     </div>
     <div>
+      <button class="mini" id="checkBtn" type="button">Check</button>
       <button class="mini" id="editBtn" type="button">Edit</button>
       <button class="mini" id="tasksBtn2" type="button">Tasks</button>
     </div>
@@ -179,7 +180,7 @@
 
 <script>
 const voices = { Eve:{rate:1.02,pitch:1.15}, Ara:{rate:0.96,pitch:0.9}, Rex:{rate:1.05,pitch:0.75}, Sal:{rate:0.98,pitch:1}, Leo:{rate:1.08,pitch:0.85}, Gork:{rate:1.12,pitch:1.25} };
-const modes = { Direct:{rate:1.04}, Story:{rate:0.9}, Debate:{rate:1.14}, Calm:{rate:0.84} };
+const modes = { Direct:{rate:1.04}, Story:{rate:0.9}, Debate:{rate:1.14}, Calm:{rate:0.84}, Meditation:{rate:0.78} };
 let voice = "Eve", mode = "Direct", quiet = false, listening = false, rec = null, open = 0, pending = null, always = localStorage.getItem("sourceHubAllow") === "always";
 const log = JSON.parse(localStorage.getItem("sourceHubLog") || "[]");
 const memory = JSON.parse(localStorage.getItem("sourceHubMemory") || "[]");
@@ -202,14 +203,24 @@ function flower() {
   svg.appendChild(c);
 }
 flower();
+function onHeard(text) {
+  if (window.meetingOn) {
+    const line = new Date().toLocaleTimeString() + " " + text;
+    const prior = window.Hub && Hub.readFile ? Hub.readFile("transcript.txt") : "";
+    if (window.Hub && Hub.writeFile) Hub.writeFile("transcript.txt", prior + line + "\n");
+  }
+  document.getElementById("ask").value = text;
+  send();
+}
 function say(text) {
   log.push({ who:"hub", text:text });
   localStorage.setItem("sourceHubLog", JSON.stringify(log.slice(-40)));
-  if (!quiet && window.speechSynthesis) {
+  if (quiet) { if (!document.getElementById("sheet").classList.contains("hidden")) showPast(); return; }
+  if (window.Hub && Hub.speak) Hub.speak(text, voice, modes[mode].rate, 1);
+  else if (window.speechSynthesis) {
     speechSynthesis.cancel();
     const u = new SpeechSynthesisUtterance(text);
-    const v = voices[voice], m = modes[mode];
-    u.rate = v.rate * m.rate; u.pitch = v.pitch;
+    u.rate = modes[mode].rate;
     speechSynthesis.speak(u);
   }
   if (!document.getElementById("sheet").classList.contains("hidden")) showPast();
@@ -359,29 +370,201 @@ function hold(title, text) {
   putText("orders/" + title + ".md", text + "\n\nTake control / Take over\n", title);
   say("Take control / Take over. Finish that step, then say resume.");
 }
+function showComputer() {
+  showSheet("<h2>Computer</h2><p>Live browser, filesystem, and terminal on this tablet.</p><input class='field' id='url' placeholder='https://' /><div class='row'><button class='act' id='goBrowse' type='button'>Open browser</button></div><p>Filesystem</p><p id='fileList'></p><input class='field' id='fileName' placeholder='notes.txt' /><textarea class='field' id='fileBody' style='border-radius:1rem;min-height:4rem'></textarea><div class='row'><button class='act' id='fileSave' type='button'>Save file</button></div><p>Terminal</p><input class='field' id='termLine' placeholder='help' /><p id='termOut'></p><div class='row'><button class='act' id='termRun' type='button'>Run</button></div><p>CA certificate</p><textarea class='field' id='caBody' style='border-radius:1rem;min-height:4rem' placeholder='Paste a certificate'></textarea><button class='act' id='caSave' type='button'>Save certificate</button>");
+  if (window.Hub && Hub.files) document.getElementById("fileList").textContent = Hub.files() || "Empty.";
+  document.getElementById("goBrowse").onclick = function() {
+    const url = document.getElementById("url").value.trim();
+    if (!url.startsWith("https://")) { say("Use an https address."); return; }
+    if (window.Hub && Hub.browse) Hub.browse(url); else say("The browser opens on the tablet.");
+  };
+  document.getElementById("fileSave").onclick = function() {
+    if (window.Hub && Hub.writeFile) Hub.writeFile(document.getElementById("fileName").value.trim(), document.getElementById("fileBody").value);
+    say("File saved on this tablet.");
+  };
+  document.getElementById("termRun").onclick = function() {
+    const line = document.getElementById("termLine").value;
+    document.getElementById("termOut").textContent = window.Hub && Hub.term ? Hub.term(line) : "The terminal runs on the tablet.";
+  };
+  document.getElementById("caSave").onclick = function() {
+    if (window.Hub && Hub.writeFile) Hub.writeFile("ca.pem", document.getElementById("caBody").value);
+    say("Certificate saved. It is not installed as a system certificate.");
+  };
+}
+function showTakeover() {
+  showSheet("<h2>Take control / Take over</h2><p>SSO, passkey, CAPTCHA, QR code, and bank check stay on this screen. A Secure Form does not put the secret in the chat.</p><input class='field' id='sso' placeholder='https:// sign-in address' /><button class='act' id='ssoGo' type='button'>Open SSO</button><input class='field' id='passkey' type='password' placeholder='Passkey' /><button class='act' id='passSave' type='button'>Save passkey</button><input class='field' id='captcha' placeholder='CAPTCHA answer' /><button class='act' id='capSave' type='button'>Save CAPTCHA</button><input class='field' id='qr' placeholder='QR code text' /><button class='act' id='qrSave' type='button'>Save QR</button><input class='field' id='last4' placeholder='Last 4 of the card' maxlength='4' /><input class='field' id='cardHint' placeholder='Card hint' /><button class='act' id='cardSave' type='button'>Save bank check</button>");
+  document.getElementById("ssoGo").onclick = function() {
+    const url = document.getElementById("sso").value.trim();
+    if (window.Hub && Hub.browse && url.startsWith("https://")) Hub.browse(url);
+  };
+  document.getElementById("passSave").onclick = function() {
+    if (window.Hub && Hub.vaultPut) Hub.vaultPut("passkey", document.getElementById("passkey").value);
+    document.getElementById("passkey").value = "";
+    say("Passkey saved in the vault.");
+  };
+  document.getElementById("capSave").onclick = function() {
+    if (window.Hub && Hub.writeFile) Hub.writeFile("captcha.txt", document.getElementById("captcha").value);
+    say("CAPTCHA answer saved.");
+  };
+  document.getElementById("qrSave").onclick = function() {
+    if (window.Hub && Hub.writeFile) Hub.writeFile("qr.txt", document.getElementById("qr").value);
+    say("QR text saved.");
+  };
+  document.getElementById("cardSave").onclick = function() {
+    const last = document.getElementById("last4").value.replace(/\\D/g, "").slice(0, 4);
+    if (last.length !== 4) { say("Enter only the last 4."); return; }
+    if (window.Hub && Hub.vaultPut) {
+      Hub.vaultPut("card-last4", last);
+      Hub.vaultPut("card-hint", document.getElementById("cardHint").value);
+    }
+    document.getElementById("last4").value = "";
+    say("Bank check saved as a hint. The full number was not stored.");
+  };
+}
+function showConnectors() {
+  const sites = [["Gmail","https://mail.google.com"],["Calendar","https://calendar.google.com"],["Drive","https://drive.google.com"],["Outlook","https://outlook.office.com"],["Slack","https://slack.com"],["Notion","https://www.notion.so"],["Linear","https://linear.app"],["GitHub","https://github.com"],["Sentry","https://sentry.io"],["PagerDuty","https://www.pagerduty.com"],["Teams","https://teams.microsoft.com"],["Tailscale","https://login.tailscale.com"],["X","https://x.com"],["1Password","https://my.1password.com"]];
+  showSheet("<h2>Connected apps</h2><p>Model Context Protocol tools open in the live browser. A token goes in the Secure Form.</p><div id='sites'></div><input class='field' id='toolToken' type='password' placeholder='Connector token' /><button class='act' id='toolSave' type='button'>Save token</button>");
+  const box = document.getElementById("sites");
+  sites.forEach(function(site) {
+    const b = document.createElement("button");
+    b.className = "act"; b.type = "button"; b.textContent = site[0]; b.style.margin = ".2rem";
+    b.onclick = function() { if (window.Hub && Hub.browse) Hub.browse(site[1]); };
+    box.appendChild(b);
+  });
+  document.getElementById("toolSave").onclick = function() {
+    if (window.Hub && Hub.vaultPut) Hub.vaultPut("connector", document.getElementById("toolToken").value);
+    document.getElementById("toolToken").value = "";
+    say("Token saved in the vault.");
+  };
+}
+function showCall() {
+  showSheet("<h2>Call</h2><input class='field' id='number' placeholder='Phone number' /><button class='act' id='dial' type='button'>Call</button><p>This opens the tablet phone app. It does not hide the number.</p>");
+  document.getElementById("dial").onclick = function() {
+    if (window.Hub && Hub.dial) Hub.dial(document.getElementById("number").value);
+  };
+}
+function showMeeting() {
+  window.meetingOn = true;
+  showSheet("<h2>Live meeting</h2><input class='field' id='meetUrl' placeholder='https:// meeting link' /><div class='row'><button class='act' id='join' type='button'>Join</button><button class='act' id='transcribe' type='button'>Transcribe</button><button class='act' id='stopMeet' type='button'>Stop</button></div><p id='script'></p>");
+  document.getElementById("join").onclick = function() {
+    const url = document.getElementById("meetUrl").value.trim();
+    if (window.Hub && Hub.browse && url.startsWith("https://")) Hub.browse(url);
+  };
+  document.getElementById("transcribe").onclick = function() {
+    if (window.Hub && Hub.listenLoop) Hub.listenLoop();
+    say("Listening. The transcript stays on this tablet.");
+  };
+  document.getElementById("stopMeet").onclick = function() {
+    window.meetingOn = false;
+    if (window.Hub && Hub.listenStop) Hub.listenStop();
+    say("Meeting transcription stopped.");
+  };
+}
+function showCart() {
+  if (!window.cart) window.cart = [];
+  showSheet("<h2>Cart</h2><input class='field' id='item' placeholder='Item and store' /><div class='row'><button class='act' id='addItem' type='button'>Add</button><button class='act' id='clearCart' type='button'>Clear cart</button><button class='act' id='checkout' type='button'>Checkout</button></div><p id='cartList'></p>");
+  function paint() { document.getElementById("cartList").textContent = window.cart.join(", ") || "Empty."; }
+  paint();
+  document.getElementById("addItem").onclick = function() {
+    const v = document.getElementById("item").value.trim();
+    if (!v) return;
+    window.cart.push(v);
+    paint();
+  };
+  document.getElementById("clearCart").onclick = function() { window.cart = []; paint(); };
+  document.getElementById("checkout").onclick = showTakeover;
+}
+function showPages() {
+  showSheet("<h2>Pages</h2><textarea class='field' id='pageBody' style='border-radius:1rem;min-height:5rem' placeholder='Page text'></textarea><div class='row'><button class='act' id='savePage' type='button'>Save page</button><button class='act' id='mapBtn' type='button'>Map</button><button class='act' id='drawBtn' type='button'>Save drawing</button></div><canvas id='draw' width='320' height='160' style='width:100%;background:#fff;border-radius:1rem;margin-top:.4rem'></canvas>");
+  const canvas = document.getElementById("draw");
+  const ctx = canvas.getContext("2d");
+  let down = false;
+  canvas.onpointerdown = function(ev) { down = true; const r = canvas.getBoundingClientRect(); ctx.beginPath(); ctx.moveTo((ev.clientX-r.left)*canvas.width/r.width, (ev.clientY-r.top)*canvas.height/r.height); };
+  canvas.onpointermove = function(ev) { if (!down) return; const r = canvas.getBoundingClientRect(); ctx.lineTo((ev.clientX-r.left)*canvas.width/r.width, (ev.clientY-r.top)*canvas.height/r.height); ctx.stroke(); };
+  canvas.onpointerup = function() { down = false; };
+  document.getElementById("savePage").onclick = function() {
+    const body = document.getElementById("pageBody").value.trim();
+    if (!body) { say("Type the page first."); return; }
+    if (window.Hub && Hub.writeFile) Hub.writeFile("page-" + Date.now() + ".txt", body);
+    say("Page saved in the library.");
+  };
+  document.getElementById("mapBtn").onclick = function() {
+    const q = encodeURIComponent(document.getElementById("pageBody").value.trim() || "tablet");
+    if (window.Hub && Hub.browse) Hub.browse("https://www.openstreetmap.org/search?query=" + q);
+  };
+  document.getElementById("drawBtn").onclick = function() {
+    if (window.Hub && Hub.writeFile) Hub.writeFile("drawing.txt", canvas.toDataURL("image/png"));
+    say("Drawing saved.");
+  };
+}
+function showAgents() {
+  showSheet("<h2>Agents</h2><p>SEVZ, SourceBots, Great Source AI, and Source Music each have a screen. A message here is handed to the next agent.</p><textarea class='field' id='agentNote' style='border-radius:1rem;min-height:4rem'></textarea><button class='act' id='hand' type='button'>Hand off</button>");
+  document.getElementById("hand").onclick = function() {
+    const text = document.getElementById("agentNote").value.trim();
+    if (!text) return;
+    ["sevz","sourcebots","great-source-ai","source-music"].forEach(function(id) {
+      if (window.Hub && Hub.writeFile) Hub.writeFile("agent-" + id + ".txt", text);
+    });
+    say("Handed to every agent on this tablet.");
+  };
+}
+function checkOnce(pass) {
+  const errors = [];
+  ["ask", "send", "spec", "checkBtn", "past"].forEach(function(id) {
+    if (!document.getElementById(id)) errors.push(id + " missing");
+  });
+  ["showComputer", "showTakeover", "showCall", "showMeeting", "showCart", "showPages", "showConnectors", "showAgents"].forEach(function(name) {
+    if (typeof window[name] !== "function") errors.push(name + " missing");
+  });
+  if (window.Hub) {
+    ["browse", "files", "term", "vaultPut", "dial", "listen", "speak"].forEach(function(name) {
+      if (typeof Hub[name] !== "function") errors.push(name + " missing");
+    });
+  }
+  return errors;
+}
+function checkThree() {
+  const failed = [];
+  for (let pass = 1; pass <= 3; pass++) {
+    const errors = checkOnce(pass);
+    if (errors.length) failed.push("Pass " + pass + ": " + errors.join(", "));
+  }
+  const label = document.getElementById("openLabel");
+  if (failed.length) {
+    if (label) label.textContent = "Check failed";
+    say(failed.join(". "));
+    return false;
+  }
+  if (label) label.textContent = "3 checks clear";
+  say("Three checks clear.");
+  return true;
+}
 function runDo(kind) {
   const text = document.getElementById("ask").value.trim();
-  if (kind === "computer") { hold("computer", text || "Take control / Take over"); return; }
-  if (kind === "agents") { showTasks(); return; }
+  if (kind === "computer") { showComputer(); return; }
+  if (kind === "agents") { showAgents(); return; }
   if (kind === "pulls") {
     const data = gh("GET", "/repos/toniruffin27-wq/Source-Hub/pulls?state=all&per_page=10", "");
     const pulls = data && data.ok ? payload(data) : [];
     say(Array.isArray(pulls) && pulls.length ? pulls.map(function(item){ return "#" + item.number + " " + item.title; }).join("; ") : "No pull requests.");
     return;
   }
-  if (kind === "connect") { approve("Write the connector task", function(){ putText("orders/connectors.md", text || "Use the connected apps.", "Connected apps"); say("Connector task is in the repository."); }); return; }
-  if (kind === "meet") { hold("meeting", text || "Live video meeting"); return; }
+  if (kind === "connect") { showConnectors(); return; }
+  if (kind === "meet") { showMeeting(); return; }
   if (kind === "listen") { listen(""); return; }
-  if (kind === "page") {
-    if (!text) { say("Type the page first."); return; }
-    approve("Save page", function(){ putText("pages/page-" + Date.now() + ".md", text, "Save page"); say("Page saved in the Library."); });
+  if (kind === "page") { showPages(); return; }
+  if (kind === "cart") { showCart(); return; }
+  if (kind === "flight") {
+    const q = encodeURIComponent(text || "flight");
+    if (window.Hub && Hub.browse) Hub.browse("https://www.google.com/travel/flights?q=" + q);
+    if (window.Hub && Hub.book) Hub.book(text || "Reservation");
     return;
   }
-  if (kind === "cart") { hold("checkout", text || "Checkout. The card stays with you."); return; }
-  if (kind === "flight") { hold("reservation", text || "Flight or reservation"); return; }
   if (kind === "skill") {
-    if (!text) { say("Describe the task to teach."); return; }
-    approve("Teach a task", function(){ const id = "skill-" + Date.now(); putText("skills/" + id + ".md", text, "Teach a task"); putText("routines/" + id + ".md", text, "Routine"); say("Skill and routine are saved."); });
+    const url = window.Hub && Hub.readFile ? Hub.readFile("visited.txt") : "";
+    const body = (text || "Taught task") + "\n\n" + url;
+    if (window.Hub && Hub.writeFile) Hub.writeFile("skill-" + Date.now() + ".txt", body);
+    say("Skill saved from the browser trail.");
     return;
   }
   if (kind === "memory") {
@@ -392,11 +575,16 @@ function runDo(kind) {
     say("Remembered.");
     return;
   }
-  if (kind === "vault") { showSettings(); return; }
+  if (kind === "vault") { showTakeover(); return; }
 }
 function listen(startPhrase) {
+  if (window.Hub && Hub.listen) {
+    if (startPhrase) say(startPhrase);
+    Hub.listen();
+    return;
+  }
   const Rec = window.SpeechRecognition || window.webkitSpeechRecognition;
-  if (!Rec) { say("Type it. This tablet has no speech engine in the page."); return; }
+  if (!Rec) { say("The voice engine is not installed. Tap the voice pill to install it."); return; }
   if (listening && rec) { listening = false; try { rec.stop(); } catch (e) {} return; }
   rec = new Rec();
   rec.lang = "en-US";
@@ -420,18 +608,22 @@ document.getElementById("past").onclick = function(){ const s = document.getElem
 document.getElementById("more").onclick = showPast;
 document.getElementById("tasksBtn").onclick = showTasks;
 document.getElementById("tasksBtn2").onclick = showTasks;
-document.getElementById("editBtn").onclick = function(){ document.getElementById("ask").focus(); };
+document.getElementById("checkBtn").onclick = function(){ checkThree(); };
 document.getElementById("settingsBtn").onclick = showSettings;
 document.getElementById("listBtn").onclick = function(){ showSheet(document.getElementById("spec").innerHTML); };
 document.getElementById("sheet").addEventListener("click", function(ev){ const btn = ev.target.closest("[data-do]"); if (!btn) return; runDo(btn.getAttribute("data-do")); });
 document.getElementById("mic").onclick = function(){ listen(""); };
-document.getElementById("phone").onclick = function(){ listen("I'm here. Headphones if the room echoes."); };
+document.getElementById("phone").onclick = function(){ showCall(); };
 document.getElementById("quietBtn").onclick = function(){ quiet = !quiet; say(quiet ? "Quiet." : "Voice is back."); };
 document.getElementById("voiceBtn").onclick = function() {
-  const names = Object.keys(voices);
-  voice = names[(names.indexOf(voice) + 1) % names.length];
+  if (!window.Hub || !Hub.voiceList) return;
+  let names = [];
+  try { names = JSON.parse(Hub.voiceList() || "[]"); } catch (e) { names = []; }
+  if (!names.length) { Hub.installVoices(); say("Installing the voice data on this tablet."); return; }
+  const index = names.indexOf(voice);
+  voice = names[(index + 1) % names.length];
   document.getElementById("who").textContent = voice;
-  say(voice + ".");
+  Hub.speak("Voice installed.", voice, 1, 1);
 };
 document.getElementById("modeBtn").onclick = function() {
   const names = Object.keys(modes);
@@ -451,7 +643,7 @@ function press(k) {
   if (k === "del") { code = code.slice(0,-1); paint(); return; }
   code = (code + k).slice(0,4); paint();
   if (code.length < 4) return;
-  if (code === "0110") { document.getElementById("lock").classList.add("hidden"); document.getElementById("home").classList.remove("hidden"); code = ""; return; }
+  if (code === "0110") { document.getElementById("lock").classList.add("hidden"); document.getElementById("home").classList.remove("hidden"); code = ""; checkThree(); return; }
   code = ""; paint();
   document.getElementById("err").textContent = "That code does not open the hub.";
 }

@@ -1,9 +1,19 @@
 package com.source.hub;
 
+import android.Manifest;
 import android.app.Activity;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.net.Uri;
 import android.os.Bundle;
+import android.provider.CalendarContract;
+import android.security.keystore.KeyGenParameterSpec;
+import android.security.keystore.KeyProperties;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -15,12 +25,35 @@ import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
 import java.nio.charset.StandardCharsets;
+import java.io.File;
+import java.io.FileInputStream;
+import java.io.FileOutputStream;
+import java.security.KeyStore;
+import java.util.ArrayList;
+import java.util.Date;
+
+import javax.crypto.Cipher;
+import javax.crypto.KeyGenerator;
+import javax.crypto.SecretKey;
+import javax.crypto.spec.GCMParameterSpec;
+import java.util.Locale;
+import java.util.Set;
 
 public class MainActivity extends Activity {
+    private static final int CHECK_TTS = 41;
+    private WebView web;
+    private TextToSpeech tts;
+    private SpeechRecognizer recognizer;
+    private boolean ttsReady;
+    private boolean keepListening;
+
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        WebView web = new WebView(this);
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 21);
+        }
+        web = new WebView(this);
         WebSettings settings = web.getSettings();
         settings.setJavaScriptEnabled(true);
         settings.setDomStorageEnabled(true);
@@ -30,6 +63,69 @@ public class MainActivity extends Activity {
         web.addJavascriptInterface(new Hub(), "Hub");
         web.loadUrl("file:///android_asset/www/index.html");
         setContentView(web);
+        tts = new TextToSpeech(this, status -> {
+            ttsReady = status == TextToSpeech.SUCCESS;
+            if (ttsReady) {
+                tts.setLanguage(Locale.US);
+            }
+            Intent check = new Intent(TextToSpeech.Engine.ACTION_CHECK_TTS_DATA);
+            try {
+                startActivityForResult(check, CHECK_TTS);
+            } catch (Exception ignored) {
+                installVoiceData();
+            }
+        });
+    }
+
+    @Override
+    protected void onActivityResult(int requestCode, int resultCode, Intent data) {
+        super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == CHECK_TTS && resultCode != TextToSpeech.Engine.CHECK_VOICE_DATA_PASS) {
+            installVoiceData();
+        }
+    }
+
+    private void installVoiceData() {
+        try {
+            startActivity(new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA));
+        } catch (Exception ignored) {
+        }
+    }
+
+    private void stopSpeaking() {
+        if (tts != null) tts.stop();
+    }
+
+    @Override
+    protected void onDestroy() {
+        if (recognizer != null) recognizer.destroy();
+        if (tts != null) tts.shutdown();
+        super.onDestroy();
+    }
+
+    private File hubDir() {
+        File dir = new File(getFilesDir(), "hub");
+        dir.mkdirs();
+        return dir;
+    }
+
+    private File safeFile(String name) {
+        if (name == null || !name.matches("[A-Za-z0-9._-]{1,80}")) return null;
+        return new File(hubDir(), name);
+    }
+
+    private SecretKey vaultKey() throws Exception {
+        KeyStore store = KeyStore.getInstance("AndroidKeyStore");
+        store.load(null);
+        if (!store.containsAlias("sourcehub")) {
+            KeyGenerator generator = KeyGenerator.getInstance(KeyProperties.KEY_ALGORITHM_AES, "AndroidKeyStore");
+            generator.init(new KeyGenParameterSpec.Builder("sourcehub", KeyProperties.PURPOSE_ENCRYPT | KeyProperties.PURPOSE_DECRYPT)
+                    .setBlockModes(KeyProperties.BLOCK_MODE_GCM)
+                    .setEncryptionPaddings(KeyProperties.ENCRYPTION_PADDING_NONE)
+                    .build());
+            generator.generateKey();
+        }
+        return (SecretKey) store.getKey("sourcehub", null);
     }
 
     public class Hub {
@@ -41,7 +137,225 @@ public class MainActivity extends Activity {
                     || url.startsWith("https://cdn.jsdelivr.net/gh/toniruffin27-wq/");
             if (!allowed) return;
             final String target = url;
-            runOnUiThread(() -> startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(target))));
+            runOnUiThread(() -> startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(target))));
+        }
+
+        @JavascriptInterface
+        public void installVoices() {
+            runOnUiThread(() -> installVoiceData());
+        }
+
+        @JavascriptInterface
+        public String voiceList() {
+            if (!ttsReady || tts == null) return "[]";
+            Set<Voice> voices = tts.getVoices();
+            if (voices == null || voices.isEmpty()) return "[]";
+            StringBuilder sb = new StringBuilder("[");
+            boolean first = true;
+            for (Voice voice : voices) {
+                if (voice.getName() == null) continue;
+                if (!first) sb.append(",");
+                first = false;
+                sb.append("\"").append(voice.getName().replace("\\", "\\\\").replace("\"", "'")).append("\"");
+            }
+            sb.append("]");
+            return sb.toString();
+        }
+
+        @JavascriptInterface
+        public void speak(String text, String voiceName, float rate, float pitch) {
+            if (!ttsReady || tts == null || text == null || text.length() == 0) return;
+            runOnUiThread(() -> {
+                tts.setSpeechRate(rate <= 0 ? 1f : rate);
+                tts.setPitch(pitch <= 0 ? 1f : pitch);
+                if (voiceName != null && tts.getVoices() != null) {
+                    for (Voice voice : tts.getVoices()) {
+                        if (voiceName.equals(voice.getName())) {
+                            tts.setVoice(voice);
+                            break;
+                        }
+                    }
+                }
+                tts.speak(text, TextToSpeech.QUEUE_FLUSH, null, "hub");
+            });
+        }
+
+        @JavascriptInterface
+        public void stopSpeak() {
+            runOnUiThread(() -> stopSpeaking());
+        }
+
+        @JavascriptInterface
+        public void listen() {
+            runOnUiThread(() -> {
+                if (!SpeechRecognizer.isRecognitionAvailable(MainActivity.this)) return;
+                if (recognizer != null) recognizer.destroy();
+                recognizer = SpeechRecognizer.createSpeechRecognizer(MainActivity.this);
+                Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+                intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
+                recognizer.setRecognitionListener(new RecognitionListener() {
+                    @Override public void onReadyForSpeech(Bundle params) {}
+                    @Override public void onBeginningOfSpeech() { stopSpeaking(); }
+                    @Override public void onRmsChanged(float rmsdB) {}
+                    @Override public void onBufferReceived(byte[] buffer) {}
+                    @Override public void onEndOfSpeech() {}
+                    @Override public void onError(int error) {
+                        if (keepListening) recognizer.startListening(intent);
+                    }
+                    @Override public void onPartialResults(Bundle partial) { stopSpeaking(); }
+                    @Override public void onEvent(int eventType, Bundle params) {}
+                    @Override
+                    public void onResults(Bundle results) {
+                        ArrayList<String> list = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                        if (list != null && !list.isEmpty() && web != null) {
+                            String heard = list.get(0).replace("\\", "\\\\").replace("'", "\\'");
+                            web.evaluateJavascript("onHeard('" + heard + "')", null);
+                        }
+                        if (keepListening) recognizer.startListening(intent);
+                    }
+                });
+                recognizer.startListening(intent);
+            });
+        }
+
+        @JavascriptInterface
+        public void listenLoop() {
+            keepListening = true;
+            listen();
+        }
+
+        @JavascriptInterface
+        public void listenStop() {
+            keepListening = false;
+            runOnUiThread(() -> {
+                if (recognizer != null) recognizer.stopListening();
+            });
+        }
+
+        @JavascriptInterface
+        public void browse(String url) {
+            if (url == null || !url.startsWith("https://") || url.contains(" ")) return;
+            writeFile("last-url.txt", url);
+            Intent intent = new Intent(MainActivity.this, BrowserActivity.class);
+            intent.putExtra("url", url);
+            runOnUiThread(() -> startActivity(intent));
+        }
+
+        @JavascriptInterface
+        public void dial(String number) {
+            if (number == null) return;
+            String digits = number.replaceAll("[^0-9+]", "");
+            if (digits.length() < 3 || digits.length() > 16) return;
+            runOnUiThread(() -> startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + digits))));
+        }
+
+        @JavascriptInterface
+        public void book(String title) {
+            Intent intent = new Intent(Intent.ACTION_INSERT);
+            intent.setData(CalendarContract.Events.CONTENT_URI);
+            intent.putExtra(CalendarContract.Events.TITLE, title == null ? "Source Hub" : title);
+            runOnUiThread(() -> {
+                try {
+                    startActivity(intent);
+                } catch (Exception ignored) {
+                }
+            });
+        }
+
+        @JavascriptInterface
+        public String files() {
+            String[] names = hubDir().list();
+            if (names == null || names.length == 0) return "";
+            StringBuilder sb = new StringBuilder();
+            for (String name : names) {
+                if (sb.length() > 0) sb.append("\n");
+                sb.append(name);
+            }
+            return sb.toString();
+        }
+
+        @JavascriptInterface
+        public String readFile(String name) {
+            File file = safeFile(name);
+            if (file == null || !file.isFile()) return "";
+            try {
+                FileInputStream in = new FileInputStream(file);
+                byte[] data = new byte[(int) Math.min(file.length(), 200000)];
+                int n = in.read(data);
+                in.close();
+                if (n <= 0) return "";
+                return new String(data, 0, n, StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                return "";
+            }
+        }
+
+        @JavascriptInterface
+        public String writeFile(String name, String text) {
+            File file = safeFile(name);
+            if (file == null) return "bad name";
+            try {
+                byte[] data = (text == null ? "" : text).getBytes(StandardCharsets.UTF_8);
+                if (data.length > 200000) return "too large";
+                FileOutputStream out = new FileOutputStream(file, false);
+                out.write(data);
+                out.close();
+                return "saved";
+            } catch (Exception e) {
+                return "not saved";
+            }
+        }
+
+        @JavascriptInterface
+        public String term(String line) {
+            if (line == null) return "";
+            String trimmed = line.trim();
+            int space = trimmed.indexOf(' ');
+            String cmd = space < 0 ? trimmed : trimmed.substring(0, space);
+            String rest = space < 0 ? "" : trimmed.substring(space + 1);
+            if (cmd.equals("help")) return "help, ls, date, pwd, echo, cat";
+            if (cmd.equals("ls")) return files();
+            if (cmd.equals("date")) return new Date().toString();
+            if (cmd.equals("pwd")) return hubDir().getAbsolutePath();
+            if (cmd.equals("echo")) return rest;
+            if (cmd.equals("cat")) return readFile(rest.trim());
+            return "unknown command";
+        }
+
+        @JavascriptInterface
+        public String vaultPut(String key, String value) {
+            if (key == null || !key.matches("[a-z0-9-]{1,40}") || value == null) return "not saved";
+            try {
+                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.ENCRYPT_MODE, vaultKey());
+                byte[] iv = cipher.getIV();
+                byte[] secret = cipher.doFinal(value.getBytes(StandardCharsets.UTF_8));
+                byte[] packed = new byte[iv.length + secret.length];
+                System.arraycopy(iv, 0, packed, 0, iv.length);
+                System.arraycopy(secret, 0, packed, iv.length, secret.length);
+                writeFile("vault-" + key + ".bin", android.util.Base64.encodeToString(packed, android.util.Base64.NO_WRAP));
+                return "saved";
+            } catch (Exception e) {
+                return "not saved";
+            }
+        }
+
+        @JavascriptInterface
+        public String vaultGet(String key) {
+            if (key == null || !key.matches("[a-z0-9-]{1,40}")) return "";
+            try {
+                String packedText = readFile("vault-" + key + ".bin");
+                if (packedText.length() == 0) return "";
+                byte[] packed = android.util.Base64.decode(packedText, android.util.Base64.NO_WRAP);
+                if (packed.length < 13) return "";
+                Cipher cipher = Cipher.getInstance("AES/GCM/NoPadding");
+                cipher.init(Cipher.DECRYPT_MODE, vaultKey(), new GCMParameterSpec(128, packed, 0, 12));
+                return new String(cipher.doFinal(packed, 12, packed.length - 12), StandardCharsets.UTF_8);
+            } catch (Exception e) {
+                return "";
+            }
         }
 
         @JavascriptInterface
