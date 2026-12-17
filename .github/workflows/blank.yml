@@ -22,21 +22,16 @@ on:
         required: false
         type: string
 
-# Permanent CI hardening learned from the recurring "line 11 / exit code 1" failures
 defaults:
   run:
     shell: bash
 
 env:
-  # Unified signing key reference (the one Max has been unifying across apps)
   RELEASE_KEYSTORE_PASSWORD: ${{ secrets.RELEASE_KEYSTORE_PASSWORD }}
   RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
   RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
 
 jobs:
-  # ------------------------------------------------------------------
-  # Main job: build / upgrade / check every app Max has created
-  # ------------------------------------------------------------------
   build-and-check:
     name: Build & Full-Check ${{ matrix.app }}
     runs-on: ubuntu-latest
@@ -50,33 +45,28 @@ jobs:
           - source-music
     steps:
       - name: Checkout Source Hub
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           java-version: "17"
           distribution: "temurin"
 
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
-
-      - name: Enable strict shell behavior (prevents the old exit-code-1 masking)
-        run: |
-          set -euo pipefail
-          echo "set -euo pipefail" >> "$GITHUB_ENV"
+        uses: android-actions/setup-android@v4
 
       - name: Checkout the specific app repo (private)
         run: |
           set -euo pipefail
-          git clone --depth 1 "https://x-access-token:\( {{ secrets.GH_TOKEN }}@github.com/toniruffin27-wq/ \){{ matrix.app }}.git" "apps/${{ matrix.app }}"
+          mkdir -p apps
+          git clone --depth 1 "https://x-access-token:${{ secrets.GH_TOKEN }}@github.com/toniruffin27-wq/${{ matrix.app }}.git" "apps/${{ matrix.app }}"
 
       - name: Pre-check that required source files exist
         run: |
           set -euo pipefail
           cd "apps/${{ matrix.app }}"
-          # Fail fast if critical files are missing (the old GenPolicy.java problem)
-          if [ -f "tests/"*/run.sh ]; then
+          if compgen -G "tests/*/run.sh" > /dev/null; then
             echo "Test scripts found"
           fi
           find . -name "*.java" -type f | head -5
@@ -88,37 +78,48 @@ jobs:
           cd "apps/${{ matrix.app }}"
           MAX_ATTEMPTS=5
           ATTEMPT=1
-          while [ $ATTEMPT -le $MAX_ATTEMPTS ]; do
+          BUILT=0
+
+          while [ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]; do
             echo "=== Build attempt $ATTEMPT / $MAX_ATTEMPTS for ${{ matrix.app }} ==="
-            if ./gradlew assembleRelease --stacktrace || ./build.sh || true; then
-              echo "Build command finished"
+            if [ -x "./gradlew" ]; then
+              if ./gradlew assembleRelease --stacktrace; then
+                BUILT=1
+              fi
+            elif [ -f "./build.sh" ]; then
+              if bash ./build.sh; then
+                BUILT=1
+              fi
+            else
+              echo "No ./gradlew or ./build.sh found"
+              exit 1
             fi
-            # If the project uses the custom test scripts Max has been using
-            if [ -d tests ]; then
-              for script in tests/*/run.sh; do
-                if [ -f "$script" ]; then
-                  echo "Running $script"
-                  bash "$script" || {
-                    echo "Test script failed — capturing log for diagnosis"
-                    exit 1
-                  }
-                fi
-              done
+
+            if [ "$BUILT" -eq 1 ]; then
+              if [ -d tests ]; then
+                for script in tests/*/run.sh; do
+                  if [ -f "$script" ]; then
+                    echo "Running $script"
+                    bash "$script"
+                  fi
+                done
+              fi
+              echo "Build + tests passed on attempt $ATTEMPT"
+              exit 0
             fi
-            echo "Build + tests passed on attempt $ATTEMPT"
-            exit 0
+
+            ATTEMPT=$((ATTEMPT + 1))
           done
+
           echo "All $MAX_ATTEMPTS attempts failed"
           exit 1
 
-      - name: Full app functional checks (Rule #1 — nothing ships until it works)
+      - name: Full app functional checks
         if: success()
         run: |
           set -euo pipefail
           cd "apps/${{ matrix.app }}"
           echo "Running end-to-end checks for ${{ matrix.app }}"
-          # Placeholder for the instrumented / launch checks you asked for.
-          # Replace or extend with real device/emulator checks or custom verification.
           if [ -f "verify.sh" ]; then
             bash verify.sh
           else
@@ -133,17 +134,15 @@ jobs:
         with:
           name: ${{ matrix.app }}-apk
           path: apps/${{ matrix.app }}/**/*.apk
+          if-no-files-found: warn
 
-  # ------------------------------------------------------------------
-  # Create a new app from template (workflow_dispatch only)
-  # ------------------------------------------------------------------
   create-new-app:
     if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'create-new-app'
     name: Create new app
     runs-on: ubuntu-latest
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Scaffold new app
         run: |
@@ -155,11 +154,7 @@ jobs:
           fi
           mkdir -p "apps/$APP_NAME"
           echo "Created scaffold for $APP_NAME"
-          # Add your template files here (build.gradle, AndroidManifest, etc.)
 
-  # ------------------------------------------------------------------
-  # Summary job — only succeeds if every app passed full checks
-  # ------------------------------------------------------------------
   summary:
     name: All apps green
     needs: build-and-check
@@ -169,4 +164,4 @@ jobs:
       - name: Check results
         run: |
           echo "Source Hub finished."
-          echo "If this job is green, every app Max has created passed build + full checks."
+          echo "If this job is green, every app passed build + full checks."
