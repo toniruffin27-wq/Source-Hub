@@ -1,5 +1,9 @@
 name: Source Hub
 
+permissions:
+  contents: write
+  actions: write
+
 on:
   push:
     branches: [main]
@@ -236,3 +240,18 @@ jobs:
           name: SourceMusic
           path: sourcemusic/build/outputs/apk/debug/*.apk
           if-no-files-found: error
+
+      - name: Publish the Source Hub install file
+        run: |
+          set -euo pipefail
+          apk=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
+          cp "$apk" download/SourceHub.apk
+          git config user.name "source-hub"
+          git config user.email "358521556+toniruffin27-wq@users.noreply.github.com"
+          git add download/SourceHub.apk
+          if git diff --cached --quiet; then
+            echo "Install file unchanged"
+          else
+            git commit -m "Update Source Hub install file [skip ci]"
+            git push
+          fi

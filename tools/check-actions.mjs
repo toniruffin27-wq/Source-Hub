@@ -1,6 +1,6 @@
 import fs from "fs";
 import vm from "vm";
-import { planBrowse } from "./browse.mjs";
+import { goalFromInbox, chooseLink, safeHttps } from "./browse.mjs";
 
 const ctx = {};
 ctx.globalThis = ctx;
@@ -27,8 +27,15 @@ assert("model", model.action && model.action.repo === "sourcebots" && model.say 
 const sneaky = A.parseModel('{"say":"no","action":{"type":"edit","repo":"sevz","path":"../x","find":"a","replace":"b"}}');
 assert("sneaky", sneaky.action === null);
 assert("browse", A.planCommand("browse https://example.com/docs click Sign in", {}).action.text === "browse https://example.com/docs click Sign in");
-assert("browse-plan", planBrowse("browse https://example.com").ok === true);
-assert("browse-private", planBrowse("browse https://127.0.0.1/secret").ok === false);
-assert("browse-plain", planBrowse("browse http://example.com").ok === false);
+assert("goal", goalFromInbox("find the public page about the tablet").ok === true && goalFromInbox("find the public page about the tablet").url === "");
+assert("goal-check", goalFromInbox("run the check").ok === false);
+assert("goal-url", goalFromInbox("browse https://example.com/docs click Sign in").url === "https://example.com/docs");
+assert("goal-private", goalFromInbox("open https://127.0.0.1/secret").ok === false);
+assert("safe-http", safeHttps("http://example.com").ok === false);
+const picked = chooseLink("samsung tablet manual", [
+  { text: "Privacy policy", href: "https://example.com/privacy" },
+  { text: "Samsung tablet manual", href: "https://example.com/manual" }
+]);
+assert("choose", picked && picked.href === "https://example.com/manual");
 if (failed) process.exit(1);
 console.log("actions clear");

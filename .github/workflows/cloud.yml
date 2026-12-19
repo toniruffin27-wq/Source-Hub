@@ -25,7 +25,7 @@ jobs:
           if [ -f cloud/inbox.txt ]; then
             job="$(head -n 1 cloud/inbox.txt | tr -d '\r')"
           fi
-          if printf '%s' "$job" | grep -Eq '^browse https://'; then
+          if [ -n "$job" ] && ! printf '%s' "$job" | grep -Eq '^(check|run the check)$'; then
             npm init -y >/dev/null
             npm install --no-save playwright
             npx playwright install --with-deps chromium

@@ -371,7 +371,7 @@ function dispatchBuild(item) {
 }
 function runCloud(text) {
   if (!token()) { say("Open Settings and save the GitHub token."); showSettings(); return; }
-  approve("Run this on the cloud computer", function() {
+  approve("Do this online", function() {
     const saved = putText("cloud/inbox.txt", text + "\n", "Cloud job");
     const run = gh("POST", "/repos/toniruffin27-wq/Source-Hub/actions/workflows/cloud.yml/dispatches", JSON.stringify({ ref:"main" }));
     say(saved && run && run.ok ? "The cloud computer has the job and is running it." : "The cloud computer did not start.");
@@ -406,7 +406,7 @@ function runAction(action) {
   if (action.type === "open" && window.Hub && Hub.browse) { Hub.browse(action.url); say("Opening it."); }
 }
 function callModel(text) {
-  const messages = [{ role:"system", content:"You are Source Hub on the tablet. Reply with one JSON object only. say is one short sentence. action is null, or {type:edit,repo,path,find,replace}, or {type:cloud,text}, or {type:install,repo}, or {type:mail,to,subject,body}, or {type:open,url}. To read a public page, set cloud text to browse https://example.com or browse https://example.com click Sign in. Repos are sevz, sourcebots, great-source-ai, source-music, Source-Hub. Do not claim the action already happened." }];
+  const messages = [{ role:"system", content:"You are Source Hub on the tablet. Reply with one JSON object only. say is one short sentence. action is null, or {type:edit,repo,path,find,replace}, or {type:cloud,text}, or {type:install,repo}, or {type:mail,to,subject,body}, or {type:open,url}. If the user wants something done online, set cloud text to their request in their own words. Do not invent clicks. Repos are sevz, sourcebots, great-source-ai, source-music, Source-Hub. Do not claim the action already happened." }];
   log.slice(-8).forEach(function(m){ messages.push({ role: m.who === "me" ? "user" : "assistant", content: m.text }); });
   messages.push({ role:"user", content:text });
   const body = JSON.stringify({ model: localStorage.getItem("sourceHubModel") || "tinyllama", stream:false, messages:messages });
@@ -476,11 +476,7 @@ function reply(text) {
       return;
     }
   }
-  const model = callModel(text);
-  if (!model) { say("The model is not running. In Termux: pkg update, pkg install ollama, ollama serve, then ollama pull tinyllama. Until then, say change, the app, the file, find, the old text, replace, the new text."); return; }
-  const parsed = window.SourceActions ? SourceActions.parseModel(model) : { say: model, action: null };
-  if (parsed.action) runAction(parsed.action);
-  if (parsed.say) say(parsed.say);
+  runCloud(text);
 }
 function send() {
   const text = document.getElementById("ask").value.trim();
