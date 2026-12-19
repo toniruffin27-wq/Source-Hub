@@ -195,6 +195,41 @@ public final class GitHubCodingClient {
         return sb.toString();
     }
 
+
+    public static String cancelRunUrl(String repo, long runId) {
+        return API + "/repos/" + repo + "/actions/runs/" + runId + "/cancel";
+    }
+
+    public boolean cancelWorkflowRun(String repo, long runId) {
+        if (!hasToken() || runId <= 0) return false;
+        int code = requestCode("POST", cancelRunUrl(repo, runId), "{}");
+        return code >= 200 && code < 300;
+    }
+
+    public String getWorkflowRunStatus(String repo, long runId) {
+        if (runId <= 0) return "unknown";
+        String body = request("GET", API + "/repos/" + repo + "/actions/runs/" + runId, null);
+        try {
+            JSONObject o = new JSONObject(body);
+            String st = o.optString("status", "unknown");
+            String conc = o.optString("conclusion", "");
+            return conc.isEmpty() ? st : (st + ":" + conc);
+        } catch (Exception e) {
+            return "unknown";
+        }
+    }
+
+    public long getLatestWorkflowRunId(String repo, String workflowFile) {
+        String body = request("GET", API + "/repos/" + repo + "/actions/workflows/" + workflowFile + "/runs?per_page=1", null);
+        try {
+            JSONArray runs = new JSONObject(body).optJSONArray("workflow_runs");
+            if (runs != null && runs.length() > 0) {
+                return runs.getJSONObject(0).optLong("id", -1L);
+            }
+        } catch (Exception ignored) {}
+        return -1L;
+    }
+
     public boolean rerunWorkflow(String repo, long runId) {
         if (runId <= 0) return false;
         int code = requestCode("POST", API + "/repos/" + repo + "/actions/runs/" + runId + "/rerun", "{}");

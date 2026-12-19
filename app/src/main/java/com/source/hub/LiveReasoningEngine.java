@@ -71,6 +71,12 @@ public final class LiveReasoningEngine {
         public final String botName;
         public final String voiceMode;
         public final String languageTag;
+        public final boolean thinkMode;
+        public final boolean deepSearch;
+
+        public Config(ProviderMode mode, CloudProvider cloudProvider, String cloudApiKey, String customModelOverride, String customOpenAiBaseUrl, String ollamaBaseUrl, String preferredOllamaModel, String botName, String voiceMode, String languageTag) {
+            this(mode, cloudProvider, cloudApiKey, customModelOverride, customOpenAiBaseUrl, ollamaBaseUrl, preferredOllamaModel, botName, voiceMode, languageTag, false, false);
+        }
 
         public Config(ProviderMode mode,
                       CloudProvider cloudProvider,
@@ -81,7 +87,9 @@ public final class LiveReasoningEngine {
                       String preferredOllamaModel,
                       String botName,
                       String voiceMode,
-                      String languageTag) {
+                      String languageTag,
+                      boolean thinkMode,
+                      boolean deepSearch) {
             this.mode = mode == null ? ProviderMode.AUTO : mode;
             this.cloudProvider = cloudProvider == null ? CloudProvider.OPENROUTER : cloudProvider;
             this.cloudApiKey = cloudApiKey == null ? "" : cloudApiKey.trim();
@@ -93,6 +101,8 @@ public final class LiveReasoningEngine {
             this.botName = (botName == null || botName.trim().isEmpty()) ? "Eve" : botName.trim();
             this.voiceMode = (voiceMode == null || voiceMode.trim().isEmpty()) ? "Assistant" : voiceMode.trim();
             this.languageTag = (languageTag == null || languageTag.trim().isEmpty()) ? "en-US" : languageTag.trim();
+            this.thinkMode = thinkMode;
+            this.deepSearch = deepSearch;
         }
 
         public String effectiveCloudModel() {
@@ -492,6 +502,8 @@ public final class LiveReasoningEngine {
         sb.append("- Active voice mode: ").append(cfg.voiceMode).append(" — ")
           .append(VoiceProsody.MODES.getOrDefault(cfg.voiceMode, "")).append("\n");
         sb.append("- Reply language: ").append(langName).append(" (").append(cfg.languageTag).append(").\n");
+        if (cfg.thinkMode) sb.append("- Think Mode is ON: carefully reason step-by-step about tradeoffs, edge cases, and verification before answering.\n");
+        if (cfg.deepSearch) sb.append("- DeepSearch is ON: synthesize live web search findings with clickable source links.\n");
         sb.append("- If you need to invoke a SourceHub tool before answering, reply with ONLY JSON: ")
           .append("{\"tool_call\":{\"tool\":\"<name>\",\"args\":{...}}}.\n");
         sb.append("- Available tools: self_heal_repo, ecosystem_app_pipeline, create_new_app, build_order_plan, ")
@@ -631,6 +643,67 @@ public final class LiveReasoningEngine {
         Matcher m = Pattern.compile("(?i)(?:give me|show me|find|generate|create|draw)\\s+(?:a\\s+|an\\s+)?(?:picture|image|photo|illustration)\\s+(?:of\\s+)?([^.!?;\\n]{2,80})").matcher(text);
         if (m.find()) return m.group(1).trim();
         return "";
+    }
+
+
+    public static final class SearchSource {
+        public final String title;
+        public final String url;
+        public final String snippet;
+
+        public SearchSource(String title, String url, String snippet) {
+            this.title = title == null ? "" : title;
+            this.url = url == null ? "" : url;
+            this.snippet = snippet == null ? "" : snippet;
+        }
+    }
+
+    public static List<SearchSource> runLiveDeepSearch(String query, int maxSources) {
+        List<SearchSource> sources = new ArrayList<>();
+        if (query == null || query.trim().isEmpty()) return sources;
+        int limit = Math.max(1, Math.min(8, maxSources));
+        try {
+            String encoded = URLEncoder.encode(query.trim(), "UTF-8");
+            URL url = new URL("https://en.wikipedia.org/w/api.php?action=query&list=search&format=json&srlimit=" + limit + "&srsearch=" + encoded);
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(4500);
+            conn.setReadTimeout(6500);
+            conn.setRequestProperty("User-Agent", "SourceHub/2.1.0");
+            if (conn.getResponseCode() == 200) {
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                }
+                JSONObject root = new JSONObject(sb.toString());
+                JSONObject q = root.optJSONObject("query");
+                JSONArray arr = q != null ? q.optJSONArray("search") : null;
+                if (arr != null) {
+                    for (int i = 0; i < arr.length() && sources.size() < limit; i++) {
+                        JSONObject item = arr.getJSONObject(i);
+                        String title = item.optString("title", "");
+                        String snip = item.optString("snippet", "").replaceAll("<[^>]+>", "");
+                        String pageUrl = "https://en.wikipedia.org/wiki/" + title.replace(" ", "_");
+                        sources.add(new SearchSource(title, pageUrl, snip));
+                    }
+                }
+            }
+            conn.disconnect();
+        } catch (Exception ignored) {}
+        return sources;
+    }
+
+    public static String formatDeepSearchContext(List<SearchSource> sources) {
+        if (sources == null || sources.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder("\n\nLive DeepSearch Sources (" + sources.size() + "):\n");
+        for (int i = 0; i < sources.size(); i++) {
+            SearchSource src = sources.get(i);
+            sb.append(i + 1).append(". ").append(src.title).append(" — ").append(src.url);
+            if (!src.snippet.isEmpty()) sb.append("\n   ").append(src.snippet);
+            sb.append("\n");
+        }
+        return sb.toString();
     }
 
     public static String fetchPublicImageUrl(String query) {

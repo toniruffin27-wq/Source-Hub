@@ -130,4 +130,52 @@ public class V210PlatformAndVoiceTest {
         assertTrue(xml.contains(".LiveCallService"));
         assertTrue(xml.contains("microphone|mediaPlayback"));
     }
+
+    @Test
+    public void alwaysOnCloudJobQueuePersistsDispatchInputsAndSupportsCloudCancelEndpoint() throws Exception {
+        File dir = Files.createTempDirectory("sh-always-on").toFile();
+        CloudServices cs = new CloudServices(dir);
+        assertTrue("Always-on cloud execution defaults to ON", cs.isAlwaysOnCloudEnabled());
+
+        JSONObject inputs = CloudServices.buildCloudDispatchInputs("sh-100", "Research market trends", "research");
+        assertEquals("sh-100", inputs.getString("job_id"));
+        assertEquals("Research market trends", inputs.getString("task"));
+        assertEquals("research", inputs.getString("mode"));
+
+        cs.recordCloudJob("sh-100", CloudServices.DEFAULT_CLOUD_REPO, "Research market trends", "research", 998877L, "running", "Running in Ubuntu cloud");
+        // Reload fresh instance to prove persistence across tablet reboot / app swipe-away
+        CloudServices reloaded = new CloudServices(dir);
+        assertEquals(1, reloaded.listCloudJobs().size());
+        assertEquals("running", reloaded.listCloudJobs().get(0).status);
+        assertEquals(998877L, reloaded.listCloudJobs().get(0).runId);
+
+        assertEquals("https://api.github.com/repos/toniruffin27-wq/Source-Hub/actions/runs/998877/cancel",
+                GitHubCodingClient.cancelRunUrl("toniruffin27-wq/Source-Hub", 998877L));
+
+        String stopMsg = reloaded.stopAllActiveCloudJobs("");
+        assertTrue(stopMsg.contains("Stopped 1"));
+        assertEquals("cancelled", reloaded.listCloudJobs().get(0).status);
+    }
+
+    @Test
+    public void callDurationDividerThinkModeAndDeepSearchContextWork() throws Exception {
+        assertEquals("|||  Voice call · 03:26", ChatTranscriptStore.formatCallDurationDivider((3 * 60 + 26) * 1000L));
+
+        File dir = Files.createTempDirectory("sh-think-ds").toFile();
+        LiveReasoningEngine lre = new LiveReasoningEngine(
+                new ExecutiveJudgmentEngine(new AutoReviewEngine(dir), new MemoryStore(dir)),
+                new MemoryStore(dir), new CrossBotThreadStore(dir));
+        LiveReasoningEngine.Config cfg = new LiveReasoningEngine.Config(
+                LiveReasoningEngine.ProviderMode.AUTO, LiveReasoningEngine.CloudProvider.OPENROUTER,
+                "", "", "", OllamaClient.DEFAULT_BASE_URL, "", "Eve", "Assistant", "en-US", true, true);
+        String sys = lre.buildSystemPrompt(cfg, null);
+        assertTrue(sys.contains("Think Mode is ON"));
+        assertTrue(sys.contains("DeepSearch is ON"));
+
+        String dsCtx = LiveReasoningEngine.formatDeepSearchContext(Collections.singletonList(
+                new LiveReasoningEngine.SearchSource("Galaxy Tab S11", "https://example.com/tab", "11-inch OLED tablet")));
+        assertTrue(dsCtx.contains("Live DeepSearch Sources (1)"));
+        assertTrue(dsCtx.contains("https://example.com/tab"));
+    }
+
 }

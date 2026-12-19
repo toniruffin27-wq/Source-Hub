@@ -16,7 +16,9 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.OpenableColumns;
+import android.text.Editable;
 import android.text.InputType;
+import android.text.TextWatcher;
 import android.text.util.Linkify;
 import android.util.Base64;
 import android.util.TypedValue;
@@ -160,6 +162,11 @@ public class NativeActivity extends Activity {
     private LinearLayout attachmentPreviewRow;
     private EditText composerInput;
     private TextView composerMicBtn;
+    private TextView composerPrimaryActionBtn;
+    private LinearLayout liveActivityBar;
+    private TextView liveActivityText;
+    private long liveCallStartedAtMs = 0L;
+    private String sidebarSearchFilter = "";
 
     private final List<LiveReasoningEngine.ChatAttachment> pendingAttachments = new ArrayList<>();
     private String pendingConsequentialRequest = "";
@@ -277,6 +284,19 @@ public class NativeActivity extends Activity {
             renderChatTranscriptFromStore();
             syncCallBarControls();
         }
+        bg.submit(() -> {
+            String tok = getGitHubToken();
+            if (!tok.isEmpty()) {
+                List<CloudServices.AlwaysOnCloudJob> done = cloudServices.syncCompletedCloudJobs(tok);
+                if (!done.isEmpty()) {
+                    for (CloudServices.AlwaysOnCloudJob j : done) {
+                        transcriptStore.append(activeBotId, false, activeBotConfig.displayName,
+                                "Cloud job completed (" + j.jobId + "): " + j.resultSummary, "", Collections.emptyList(), "");
+                    }
+                    runOnUiThread(this::renderChatTranscriptFromStore);
+                }
+            }
+        });
     }
 
     @Override
@@ -353,8 +373,8 @@ public class NativeActivity extends Activity {
         bar.setElevation(LuxeUi.dp(this, 3));
         bar.setPadding(LuxeUi.dp(this, 8), LuxeUi.dp(this, 6), LuxeUi.dp(this, 8), LuxeUi.dp(this, 6));
 
-        // 1. Sleek Drawer Toggle (≡)
-        TextView menuBtn = LuxeUi.iconCircleButton(this, theme, "≡", 40,
+        // 1. Circular Translucent Sidebar Toggle (◧)
+        TextView menuBtn = LuxeUi.iconCircleButton(this, theme, "◧", 40,
                 LuxeUi.translucentSurface(theme, 200, 195), theme.textPrimary, theme.accentGold,
                 v -> openDrawer());
         bar.addView(menuBtn);
@@ -431,6 +451,14 @@ public class NativeActivity extends Activity {
             else startLiveCall();
         });
         bar.addView(topCallBtn);
+        // 8. Far Right: More / Menu (•••)
+        TextView moreBtn = LuxeUi.iconCircleButton(this, theme, "•••", 40,
+                LuxeUi.translucentSurface(theme, 200, 195), theme.textPrimary, theme.accentGold,
+                v -> showPerBotSettingsDialog());
+        moreBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(LuxeUi.dp(this, 40), LuxeUi.dp(this, 40));
+        moreLp.leftMargin = LuxeUi.dp(this, 6);
+        bar.addView(moreBtn, moreLp);
         syncCallBarControls();
         return bar;
     }
@@ -473,6 +501,7 @@ public class NativeActivity extends Activity {
             return;
         }
         voiceEngine.applyBotSettings(activeBotConfig);
+        liveCallStartedAtMs = System.currentTimeMillis();
         voiceEngine.startLiveCall();
         LiveCallService.startCallForeground(this, activeBotConfig.displayName, false);
         syncCallBarControls();
@@ -480,6 +509,12 @@ public class NativeActivity extends Activity {
 
     private void stopLiveCall() {
         liveReasoning.cancelActiveStream();
+        if (liveCallStartedAtMs > 0L) {
+            long dur = Math.max(1000L, System.currentTimeMillis() - liveCallStartedAtMs);
+            transcriptStore.appendCallDivider(activeBotId, dur);
+            liveCallStartedAtMs = 0L;
+            renderChatTranscriptFromStore();
+        }
         voiceEngine.stopLiveCall();
         LiveCallService.stopCallForeground(this);
         if (liveWhisperView != null) liveWhisperView.setVisibility(View.GONE);
@@ -510,77 +545,219 @@ public class NativeActivity extends Activity {
     // ==================== COLLAPSIBLE SLIDE-AWAY BOT & WORKSPACE DRAWER ====================
     private void buildSlideAwayDrawer() {
         drawerScrim = new FrameLayout(this);
-        drawerScrim.setBackgroundColor(Color.argb(130, 24, 16, 10));
+        drawerScrim.setBackgroundColor(Color.argb(128, 24, 16, 10));
         drawerScrim.setVisibility(View.GONE);
         drawerScrim.setOnClickListener(v -> closeDrawer());
 
         drawerPanel = new LinearLayout(this);
         drawerPanel.setOrientation(LinearLayout.VERTICAL);
         drawerPanel.setBackgroundColor(theme.night ? Color.parseColor("#F5211811") : Color.parseColor("#F7F9F3E6"));
-        drawerPanel.setPadding(LuxeUi.dp(this, 14), LuxeUi.dp(this, 18), LuxeUi.dp(this, 14), LuxeUi.dp(this, 14));
-        drawerPanel.setOnClickListener(v -> {}); // consume click
+        drawerPanel.setPadding(LuxeUi.dp(this, 14), LuxeUi.dp(this, 16), LuxeUi.dp(this, 14), LuxeUi.dp(this, 12));
+        drawerPanel.setOnClickListener(v -> {});
 
-        ScrollView scroll = new ScrollView(this);
-        LinearLayout content = new LinearLayout(this);
-        content.setOrientation(LinearLayout.VERTICAL);
-
+        // Top row: Brand left + Search (🔍) & New Bot (+) circular buttons right
+        LinearLayout topRow = new LinearLayout(this);
+        topRow.setOrientation(LinearLayout.HORIZONTAL);
+        topRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView brand = new TextView(this);
         brand.setText("SourceHub");
         brand.setTextColor(theme.textPrimary);
-        brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20f);
+        brand.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
         brand.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
-        content.addView(brand);
+        topRow.addView(brand, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-        TextView ver = LuxeUi.body(this, theme, "v2.1.0 • Executive Command");
-        ver.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
-        ver.setPadding(0, 0, 0, LuxeUi.dp(this, 12));
-        content.addView(ver);
+        final EditText searchBox = LuxeUi.field(this, theme, "Filter bots or chats...");
+        searchBox.setVisibility(View.GONE);
 
-        content.addView(LuxeUi.subheading(this, theme, "Bots"));
-        for (String[] b : BOTS) {
-            final String bId = b[0];
-            final String bName = b[1];
-            boolean selected = bId.equalsIgnoreCase(activeBotId);
-            Button btn = LuxeUi.goldButton(this, theme, bName + " — " + b[3], selected, v -> {
-                switchActiveBot(bId, bName);
-                closeDrawer();
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = LuxeUi.dp(this, 6);
-            content.addView(btn, lp);
-        }
+        TextView searchBtn = LuxeUi.iconCircleButton(this, theme, "🔍", 36,
+                LuxeUi.translucentSurface(theme, 210, 200), theme.textPrimary, theme.accentGold, v -> {
+                    searchBox.setVisibility(searchBox.getVisibility() == View.VISIBLE ? View.GONE : View.VISIBLE);
+                    if (searchBox.getVisibility() == View.VISIBLE) searchBox.requestFocus();
+                });
+        searchBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(LuxeUi.dp(this, 36), LuxeUi.dp(this, 36));
+        sbLp.rightMargin = LuxeUi.dp(this, 6);
+        topRow.addView(searchBtn, sbLp);
 
-        content.addView(LuxeUi.subheading(this, theme, "Workspace"));
-        for (int i = 0; i < PAGE_TITLES.length; i++) {
-            final int idx = i;
-            Button nav = LuxeUi.goldButton(this, theme, PAGE_TITLES[i], idx == currentPage, v -> {
-                closeDrawer();
-                showPage(idx);
-            });
-            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            lp.bottomMargin = LuxeUi.dp(this, 5);
-            content.addView(nav, lp);
-        }
+        TextView newBotBtn = LuxeUi.iconCircleButton(this, theme, "+", 36,
+                LuxeUi.translucentSurface(theme, 210, 200), theme.textPrimary, theme.accentGold,
+                v -> showCreateCustomBotDialog());
+        newBotBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
+        topRow.addView(newBotBtn);
+        drawerPanel.addView(topRow);
+        drawerPanel.addView(searchBox);
 
-        Button dayNight = LuxeUi.goldButton(this, theme, theme.night ? "Switch to Day Mode" : "Switch to Night Mode", false, v -> {
-            closeDrawer();
-            setNightMode(!theme.night);
+        // Centered Pinned Active Bot Tile (~76dp rounded square + truncated name)
+        LinearLayout pinnedBox = new LinearLayout(this);
+        pinnedBox.setOrientation(LinearLayout.VERTICAL);
+        pinnedBox.setGravity(Gravity.CENTER_HORIZONTAL);
+        pinnedBox.setPadding(0, LuxeUi.dp(this, 14), 0, LuxeUi.dp(this, 12));
+
+        TextView pinnedTile = new TextView(this);
+        pinnedTile.setText(botInitialFor(activeBotId));
+        pinnedTile.setTextColor(Color.WHITE);
+        pinnedTile.setTextSize(TypedValue.COMPLEX_UNIT_SP, 28f);
+        pinnedTile.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        pinnedTile.setGravity(Gravity.CENTER);
+        GoldTrim tileBg = LuxeUi.primaryButtonBg(this, theme);
+        tileBg.setCornerRadius(LuxeUi.dp(this, 20f));
+        pinnedTile.setBackground(tileBg);
+        int tileSz = LuxeUi.dp(this, 76);
+        pinnedBox.addView(pinnedTile, new LinearLayout.LayoutParams(tileSz, tileSz));
+
+        TextView pinnedName = new TextView(this);
+        pinnedName.setText(activeBotConfig.displayName);
+        pinnedName.setTextColor(theme.textPrimary);
+        pinnedName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        pinnedName.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        pinnedName.setSingleLine(true);
+        pinnedName.setPadding(0, LuxeUi.dp(this, 6), 0, 0);
+        pinnedBox.addView(pinnedName);
+        drawerPanel.addView(pinnedBox);
+
+        // Scrollable Vertical Bot List (40dp avatar + bold name + last message preview + short date)
+        ScrollView botScroll = new ScrollView(this);
+        final LinearLayout botListCol = new LinearLayout(this);
+        botListCol.setOrientation(LinearLayout.VERTICAL);
+        populateSidebarBotList(botListCol, "");
+        searchBox.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) {
+                sidebarSearchFilter = s == null ? "" : s.toString().trim().toLowerCase(Locale.US);
+                populateSidebarBotList(botListCol, sidebarSearchFilter);
+            }
+            @Override public void afterTextChanged(Editable s) {}
         });
-        LinearLayout.LayoutParams dnLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        dnLp.topMargin = LuxeUi.dp(this, 10);
-        content.addView(dayNight, dnLp);
+        botScroll.addView(botListCol);
+        drawerPanel.addView(botScroll, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        scroll.addView(content);
-        drawerPanel.addView(scroll, new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        // Bottom Account Bar: User avatar + katethegreatfirereign@gmail.com + Quick Tools pill
+        LinearLayout bottomRow = new LinearLayout(this);
+        bottomRow.setOrientation(LinearLayout.HORIZONTAL);
+        bottomRow.setGravity(Gravity.CENTER_VERTICAL);
+        bottomRow.setPadding(0, LuxeUi.dp(this, 10), 0, LuxeUi.dp(this, 2));
+
+        TextView userAv = LuxeUi.iconCircleButton(this, theme, "K", 32,
+                theme.accentGold, Color.WHITE, theme.goldHighlight, v -> showPage(12));
+        userAv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+        bottomRow.addView(userAv);
+
+        TextView emailTv = new TextView(this);
+        emailTv.setText("katethegreatfirereign@gmail.com");
+        emailTv.setTextColor(theme.textSecondary);
+        emailTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        emailTv.setSingleLine(true);
+        emailTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        LinearLayout.LayoutParams emLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        emLp.leftMargin = LuxeUi.dp(this, 8);
+        emLp.rightMargin = LuxeUi.dp(this, 6);
+        bottomRow.addView(emailTv, emLp);
+
+        Button toolsPill = LuxeUi.goldButton(this, theme, "Tools", false, v -> showQuickToolsDialog());
+        toolsPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        toolsPill.setPadding(LuxeUi.dp(this, 10), LuxeUi.dp(this, 4), LuxeUi.dp(this, 10), LuxeUi.dp(this, 4));
+        toolsPill.setMinimumHeight(LuxeUi.dp(this, 32));
+        bottomRow.addView(toolsPill);
+        drawerPanel.addView(bottomRow);
 
         drawerScrim.addView(drawerPanel, new FrameLayout.LayoutParams(
-                LuxeUi.dp(this, 286), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
+                LuxeUi.dp(this, 296), ViewGroup.LayoutParams.MATCH_PARENT, Gravity.START));
         rootFrame.addView(drawerScrim, new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private void populateSidebarBotList(LinearLayout container, String filter) {
+        container.removeAllViews();
+        for (Map.Entry<String, BotVoiceSettings.BotConfig> entry : botVoiceSettings.listAll().entrySet()) {
+            BotVoiceSettings.BotConfig cfg = entry.getValue();
+            ChatTranscriptStore.ChatMessage last = transcriptStore.lastMessage(cfg.botId);
+            String preview = last != null ? last.text : ("Tap to talk with " + cfg.displayName);
+            if (!filter.isEmpty()
+                    && !cfg.displayName.toLowerCase(Locale.US).contains(filter)
+                    && !preview.toLowerCase(Locale.US).contains(filter)) {
+                continue;
+            }
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            boolean selected = cfg.botId.equalsIgnoreCase(activeBotId);
+            if (selected) row.setBackground(LuxeUi.pillBg(this, theme, false));
+            row.setPadding(LuxeUi.dp(this, 8), LuxeUi.dp(this, 9), LuxeUi.dp(this, 8), LuxeUi.dp(this, 9));
+            row.setOnClickListener(v -> {
+                switchActiveBot(cfg.botId, cfg.displayName);
+                closeDrawer();
+            });
+
+            String initial = cfg.displayName.isEmpty() ? "B" : cfg.displayName.substring(0, 1).toUpperCase(Locale.US);
+            TextView av = LuxeUi.iconCircleButton(this, theme, initial, 40,
+                    selected ? theme.accentGold : LuxeUi.translucentSurface(theme, 220, 210),
+                    selected ? Color.WHITE : theme.textPrimary, theme.accentGold, null);
+            av.setClickable(false);
+            row.addView(av);
+
+            LinearLayout mid = new LinearLayout(this);
+            mid.setOrientation(LinearLayout.VERTICAL);
+            TextView nameTv = new TextView(this);
+            nameTv.setText(cfg.displayName);
+            nameTv.setTextColor(theme.textPrimary);
+            nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+            nameTv.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            nameTv.setSingleLine(true);
+            mid.addView(nameTv);
+
+            TextView prevTv = new TextView(this);
+            prevTv.setText(preview);
+            prevTv.setTextColor(theme.textSecondary);
+            prevTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            prevTv.setSingleLine(true);
+            prevTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            mid.addView(prevTv);
+
+            LinearLayout.LayoutParams midLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            midLp.leftMargin = LuxeUi.dp(this, 10);
+            midLp.rightMargin = LuxeUi.dp(this, 6);
+            row.addView(mid, midLp);
+
+            TextView dateTv = new TextView(this);
+            dateTv.setText(last != null ? ChatTranscriptStore.formatShortTimestamp(last.timestampMs).replaceFirst("^Today .*", "Today") : "Ready");
+            dateTv.setTextColor(theme.textSecondary);
+            dateTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11f);
+            row.addView(dateTv);
+
+            LinearLayout.LayoutParams rlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rlp.bottomMargin = LuxeUi.dp(this, 4);
+            container.addView(row, rlp);
+        }
+    }
+
+    private void showCreateCustomBotDialog() {
+        EditText nameIn = LuxeUi.field(this, theme, "New Bot Name (e.g. Amir, Avil, Aria)");
+        new AlertDialog.Builder(this)
+                .setTitle("Create New Bot")
+                .setView(nameIn)
+                .setPositiveButton("Create", (d, w) -> {
+                    String n = nameIn.getText().toString().trim();
+                    if (!n.isEmpty()) {
+                        String id = n.toLowerCase(Locale.US).replaceAll("[^a-z0-9]+", "-");
+                        botVoiceSettings.save(new BotVoiceSettings.BotConfig(id, n, "Eve", 1.0f, "en-US", ""));
+                        switchActiveBot(id, n);
+                        closeDrawer();
+                    }
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showQuickToolsDialog() {
+        new AlertDialog.Builder(this)
+                .setTitle("SourceHub Tools & Workspace")
+                .setItems(PAGE_TITLES, (d, which) -> {
+                    closeDrawer();
+                    showPage(which);
+                })
+                .show();
     }
 
     private void openDrawer() {
@@ -732,6 +909,24 @@ public class NativeActivity extends Activity {
             prefs.edit().putBoolean("show_reasoning_trace", !traceOn).apply();
             Toast.makeText(this, "Reasoning Trace " + (!traceOn ? "ON" : "OFF"), Toast.LENGTH_SHORT).show();
         });
+        boolean thinkOn = prefs.getBoolean("think_mode", false);
+        boolean deepOn = prefs.getBoolean("deep_search", false);
+        boolean cloudOn = cloudServices.isAlwaysOnCloudEnabled();
+        Button thinkBtn = LuxeUi.goldButton(this, theme, "Think Mode: " + (thinkOn ? "ON" : "OFF"), thinkOn, v -> {
+            prefs.edit().putBoolean("think_mode", !thinkOn).apply();
+            Toast.makeText(this, "Think Mode " + (!thinkOn ? "ON" : "OFF"), Toast.LENGTH_SHORT).show();
+        });
+        Button deepBtn = LuxeUi.goldButton(this, theme, "DeepSearch: " + (deepOn ? "ON" : "OFF"), deepOn, v -> {
+            prefs.edit().putBoolean("deep_search", !deepOn).apply();
+            Toast.makeText(this, "DeepSearch " + (!deepOn ? "ON" : "OFF"), Toast.LENGTH_SHORT).show();
+        });
+        root.addView(LuxeUi.buttonRow(this, thinkBtn, deepBtn));
+        Button cloudBtn = LuxeUi.goldButton(this, theme, "Always-On Cloud: " + (cloudOn ? "ON" : "OFF"), cloudOn, v -> {
+            cloudServices.setAlwaysOnCloudEnabled(!cloudOn);
+            Toast.makeText(this, "Always-On Cloud " + (!cloudOn ? "ON" : "OFF"), Toast.LENGTH_SHORT).show();
+        });
+        Button dayNightBtn = LuxeUi.goldButton(this, theme, theme.night ? "Day Mode" : "Night Mode", false, v -> setNightMode(!theme.night));
+        root.addView(LuxeUi.buttonRow(this, cloudBtn, dayNightBtn));
         Button brainBtn = LuxeUi.goldButton(this, theme, "Open Reasoning Brain & API Keys", false, v -> showPage(1));
         root.addView(LuxeUi.buttonRow(this, traceToggle, brainBtn));
 
@@ -856,6 +1051,27 @@ public class NativeActivity extends Activity {
         cfLp.setMargins(LuxeUi.dp(this, 12), 0, LuxeUi.dp(this, 12), LuxeUi.dp(this, 6));
         shell.addView(confirmationBar, cfLp);
 
+        // Live Activity Status Line (e.g. Thinking..., DeepSearch · 5 sources, Cloud Job Running + Stop button)
+        liveActivityBar = new LinearLayout(this);
+        liveActivityBar.setOrientation(LinearLayout.HORIZONTAL);
+        liveActivityBar.setGravity(Gravity.CENTER_VERTICAL);
+        liveActivityBar.setVisibility(View.GONE);
+        liveActivityBar.setPadding(LuxeUi.dp(this, 14), LuxeUi.dp(this, 4), LuxeUi.dp(this, 14), LuxeUi.dp(this, 4));
+        liveActivityText = new TextView(this);
+        liveActivityText.setTextColor(theme.textSecondary);
+        liveActivityText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        liveActivityText.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        liveActivityBar.addView(liveActivityText, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView stopJobBtn = new TextView(this);
+        stopJobBtn.setText("Stop");
+        stopJobBtn.setTextColor(theme.statusRed);
+        stopJobBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        stopJobBtn.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        stopJobBtn.setPadding(LuxeUi.dp(this, 10), LuxeUi.dp(this, 3), LuxeUi.dp(this, 10), LuxeUi.dp(this, 3));
+        stopJobBtn.setOnClickListener(v -> stopEverythingRequestedByKate());
+        liveActivityBar.addView(stopJobBtn);
+        shell.addView(liveActivityBar);
+
         // Attachment preview chips strip right above the bottom composer
         HorizontalScrollView attScroll = new HorizontalScrollView(this);
         attachmentPreviewRow = new LinearLayout(this);
@@ -906,17 +1122,25 @@ public class NativeActivity extends Activity {
         micLp.rightMargin = LuxeUi.dp(this, 6);
         composer.addView(composerMicBtn, micLp);
 
-        // Right: Send button (↑)
-        TextView sendBtn = LuxeUi.iconCircleButton(this, theme, "↑", 40,
+        // Right: High-contrast dynamic Phone/Call button (switches to Send ↑ when text/attachments are present)
+        composerPrimaryActionBtn = LuxeUi.iconCircleButton(this, theme, "📞", 40,
                 theme.accentGold, Color.WHITE, theme.goldHighlight, v -> {
                     String q = composerInput.getText().toString().trim();
                     if (!q.isEmpty() || !pendingAttachments.isEmpty()) {
                         composerInput.setText("");
                         handlePrompt(q.isEmpty() ? "Analyze the attached files." : q, false);
+                    } else {
+                        if (voiceEngine.isRunning()) stopLiveCall();
+                        else startLiveCall();
                     }
                 });
-        sendBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
-        composer.addView(sendBtn);
+        composerPrimaryActionBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        composer.addView(composerPrimaryActionBtn);
+        composerInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int st, int c, int a) {}
+            @Override public void onTextChanged(CharSequence s, int st, int b, int c) { updateComposerPrimaryButton(); }
+            @Override public void afterTextChanged(Editable s) {}
+        });
 
         LinearLayout.LayoutParams compLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -957,6 +1181,18 @@ public class NativeActivity extends Activity {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         rowLp.bottomMargin = LuxeUi.dp(this, 14);
 
+        if (msg.isCallDivider) {
+            TextView div = new TextView(this);
+            div.setText(msg.text + "  ·  " + ChatTranscriptStore.formatShortTimestamp(msg.timestampMs));
+            div.setTextColor(theme.textSecondary);
+            div.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+            div.setGravity(Gravity.CENTER);
+            div.setPadding(LuxeUi.dp(this, 12), LuxeUi.dp(this, 6), LuxeUi.dp(this, 12), LuxeUi.dp(this, 6));
+            row.setGravity(Gravity.CENTER_HORIZONTAL);
+            row.addView(div);
+            chatMessagesContainer.addView(row, rowLp);
+            return;
+        }
         if (msg.fromUser) {
             // Compact right-aligned rounded gold user pill
             LinearLayout bubble = new LinearLayout(this);
@@ -1239,6 +1475,10 @@ public class NativeActivity extends Activity {
         if (text == null || text.trim().isEmpty()) return;
         String low = text.trim().toLowerCase(Locale.US);
 
+        if (low.equals("stop") || low.equals("stop everything") || low.equals("cancel all cloud jobs")) {
+            stopEverythingRequestedByKate();
+            return;
+        }
         // Spoken confirmation for pending consequential action
         if (!pendingConsequentialRequest.isEmpty() && (low.equals("yes") || low.equals("confirm") || low.equals("go ahead") || low.equals("do it"))) {
             executePendingConsequentialAction();
@@ -1499,7 +1739,8 @@ public class NativeActivity extends Activity {
                 prefs.getString("cloud_model_override", ""),
                 prefs.getString("fallback_url", ""),
                 ollamaUrl(), activeOllamaModel,
-                activeBotConfig.displayName, activeMode, activeBotConfig.languageTag);
+                activeBotConfig.displayName, activeMode, activeBotConfig.languageTag,
+                prefs.getBoolean("think_mode", false), prefs.getBoolean("deep_search", false));
     }
 
     // ==================== PAGE 2: REASONING BRAIN, TERMUX & NEW APP CREATOR ====================
@@ -1819,6 +2060,27 @@ public class NativeActivity extends Activity {
     private String getGitHubToken() {
         VaultStore.VaultEntry e = vaultStore.find("secret", "GitHub");
         return e == null ? "" : e.secretValue;
+    }
+
+    private void updateComposerPrimaryButton() {
+        if (composerPrimaryActionBtn == null || composerInput == null) return;
+        boolean hasContent = !composerInput.getText().toString().trim().isEmpty() || !pendingAttachments.isEmpty();
+        composerPrimaryActionBtn.setText(hasContent ? "↑" : "📞");
+        composerPrimaryActionBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, hasContent ? 18f : 15f);
+    }
+
+    private void stopEverythingRequestedByKate() {
+        liveReasoning.cancelActiveStream();
+        voiceEngine.stopSpeaking();
+        if (liveActivityBar != null) liveActivityBar.setVisibility(View.GONE);
+        bg.submit(() -> {
+            String msg = cloudServices.stopAllActiveCloudJobs(getGitHubToken());
+            runOnUiThread(() -> {
+                transcriptStore.append(activeBotId, false, activeBotConfig.displayName, msg, "", Collections.emptyList(), "");
+                renderChatTranscriptFromStore();
+                voiceEngine.speakStreamingChunk(msg, true);
+            });
+        });
     }
 
     private String ollamaUrl() { return prefs.getString("ollama_url", OllamaClient.DEFAULT_BASE_URL); }

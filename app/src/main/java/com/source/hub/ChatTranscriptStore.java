@@ -7,15 +7,17 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.nio.charset.StandardCharsets;
+import java.text.SimpleDateFormat;
 import java.util.ArrayList;
 import java.util.Collections;
+import java.util.Date;
 import java.util.List;
+import java.util.Locale;
 
 /**
  * Persistent Per-Bot Rich Chat Transcript Store:
- * Shared between LiveCallService (background voice continuity) and NativeActivity (foreground chat UI)
- * so every spoken turn, streaming reply, inline image, link, and attachment stays 100% synced when
- * Kate switches between apps without re-prompting for the 0110 PIN.
+ * Shared between LiveCallService (background voice continuity) and NativeActivity (foreground chat UI).
+ * Supports regular chat messages, inline images, attachments, reasoning traces, and voice-call log dividers.
  */
 public final class ChatTranscriptStore {
 
@@ -23,6 +25,7 @@ public final class ChatTranscriptStore {
         public final String id;
         public final String botId;
         public final boolean fromUser;
+        public final boolean isCallDivider;
         public final String senderLabel;
         public final String text;
         public final String imageUrlOrUri;
@@ -30,11 +33,13 @@ public final class ChatTranscriptStore {
         public final String trace;
         public final long timestampMs;
 
-        public ChatMessage(String id, String botId, boolean fromUser, String senderLabel, String text,
-                           String imageUrlOrUri, List<String> attachmentLabels, String trace, long timestampMs) {
+        public ChatMessage(String id, String botId, boolean fromUser, boolean isCallDivider,
+                           String senderLabel, String text, String imageUrlOrUri,
+                           List<String> attachmentLabels, String trace, long timestampMs) {
             this.id = id;
             this.botId = botId;
             this.fromUser = fromUser;
+            this.isCallDivider = isCallDivider;
             this.senderLabel = senderLabel == null ? "" : senderLabel;
             this.text = text == null ? "" : text;
             this.imageUrlOrUri = imageUrlOrUri == null ? "" : imageUrlOrUri;
@@ -51,17 +56,50 @@ public final class ChatTranscriptStore {
         this.dir.mkdirs();
     }
 
+    public static String formatCallDurationDivider(long durationMs) {
+        long totalSec = Math.max(1L, durationMs / 1000L);
+        long mins = totalSec / 60L;
+        long secs = totalSec % 60L;
+        return String.format(Locale.US, "|||  Voice call · %02d:%02d", mins, secs);
+    }
+
+    public static String formatShortTimestamp(long tsMs) {
+        if (tsMs <= 0L) return "Today";
+        Date d = new Date(tsMs);
+        SimpleDateFormat dayFmt = new SimpleDateFormat("yyyyMMdd", Locale.US);
+        if (dayFmt.format(d).equals(dayFmt.format(new Date()))) {
+            return "Today " + new SimpleDateFormat("h:mm a", Locale.US).format(d);
+        }
+        return new SimpleDateFormat("MMM d", Locale.US).format(d);
+    }
+
     public synchronized ChatMessage append(String botId, boolean fromUser, String senderLabel, String text,
                                            String imageUrlOrUri, List<String> attachmentLabels, String trace) {
+        return appendInternal(botId, fromUser, false, senderLabel, text, imageUrlOrUri, attachmentLabels, trace);
+    }
+
+    public synchronized ChatMessage appendCallDivider(String botId, long durationMs) {
+        return appendInternal(botId, false, true, "Voice Call", formatCallDurationDivider(durationMs),
+                "", Collections.emptyList(), "");
+    }
+
+    private ChatMessage appendInternal(String botId, boolean fromUser, boolean isCallDivider, String senderLabel,
+                                       String text, String imageUrlOrUri, List<String> attachmentLabels, String trace) {
         String key = normalize(botId);
         List<ChatMessage> list = load(key);
         ChatMessage msg = new ChatMessage(
                 "m-" + System.currentTimeMillis() + "-" + list.size(),
-                key, fromUser, senderLabel, text, imageUrlOrUri, attachmentLabels, trace, System.currentTimeMillis());
+                key, fromUser, isCallDivider, senderLabel, text, imageUrlOrUri,
+                attachmentLabels, trace, System.currentTimeMillis());
         list.add(msg);
         while (list.size() > 150) list.remove(0);
         save(key, list);
         return msg;
+    }
+
+    public synchronized ChatMessage lastMessage(String botId) {
+        List<ChatMessage> all = load(normalize(botId));
+        return all.isEmpty() ? null : all.get(all.size() - 1);
     }
 
     public synchronized List<ChatMessage> list(String botId) {
@@ -98,6 +136,7 @@ public final class ChatTranscriptStore {
                 }
                 out.add(new ChatMessage(
                         o.optString("id"), key, o.optBoolean("fromUser", false),
+                        o.optBoolean("isCallDivider", false),
                         o.optString("sender"), o.optString("text"),
                         o.optString("image", ""), atts,
                         o.optString("trace", ""), o.optLong("ts", 0L)));
@@ -115,6 +154,7 @@ public final class ChatTranscriptStore {
                 arr.put(new JSONObject()
                         .put("id", m.id)
                         .put("fromUser", m.fromUser)
+                        .put("isCallDivider", m.isCallDivider)
                         .put("sender", m.senderLabel)
                         .put("text", m.text)
                         .put("image", m.imageUrlOrUri)

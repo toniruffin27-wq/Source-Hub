@@ -253,4 +253,157 @@ public final class CloudServices {
         return postJson(target, payload == null ? "{}" : payload.toString(), bearer);
     }
 
+
+    public static final String DEFAULT_CLOUD_REPO = "toniruffin27-wq/Source-Hub";
+
+    public static final class AlwaysOnCloudJob {
+        public final String jobId;
+        public final String repo;
+        public final String task;
+        public final String mode;
+        public final long runId;
+        public final String status;
+        public final String resultSummary;
+        public final long createdAtMs;
+
+        public AlwaysOnCloudJob(String jobId, String repo, String task, String mode,
+                                long runId, String status, String resultSummary, long createdAtMs) {
+            this.jobId = jobId;
+            this.repo = repo == null ? DEFAULT_CLOUD_REPO : repo;
+            this.task = task == null ? "" : task;
+            this.mode = mode == null ? "autonomous" : mode;
+            this.runId = runId;
+            this.status = status == null ? "queued" : status;
+            this.resultSummary = resultSummary == null ? "" : resultSummary;
+            this.createdAtMs = createdAtMs;
+        }
+    }
+
+    public synchronized boolean isAlwaysOnCloudEnabled() {
+        return load().optBoolean("always_on_cloud_enabled", true);
+    }
+
+    public synchronized void setAlwaysOnCloudEnabled(boolean enabled) {
+        JSONObject root = load();
+        try {
+            root.put("always_on_cloud_enabled", enabled);
+            save(root);
+        } catch (Exception ignored) {}
+    }
+
+    public static JSONObject buildCloudDispatchInputs(String jobId, String task, String mode) throws Exception {
+        return new JSONObject()
+                .put("job_id", jobId == null ? ("job-" + System.currentTimeMillis()) : jobId)
+                .put("task", task == null ? "" : task)
+                .put("mode", mode == null || mode.trim().isEmpty() ? "autonomous" : mode.trim());
+    }
+
+    public synchronized AlwaysOnCloudJob recordCloudJob(String jobId, String repo, String task, String mode,
+                                                        long runId, String status, String resultSummary) {
+        AlwaysOnCloudJob job = new AlwaysOnCloudJob(jobId, repo, task, mode, runId, status, resultSummary, System.currentTimeMillis());
+        java.util.List<AlwaysOnCloudJob> all = listCloudJobs();
+        all.removeIf(j -> j.jobId.equals(job.jobId));
+        all.add(0, job);
+        while (all.size() > 50) all.remove(all.size() - 1);
+        saveCloudJobs(all);
+        return job;
+    }
+
+    public synchronized java.util.List<AlwaysOnCloudJob> listCloudJobs() {
+        java.util.List<AlwaysOnCloudJob> out = new java.util.ArrayList<>();
+        File jf = new File(configFile.getParentFile(), "cloud-jobs.json");
+        if (!jf.isFile()) return out;
+        try (FileInputStream in = new FileInputStream(jf)) {
+            byte[] buf = new byte[(int) Math.min(jf.length(), 200_000)];
+            int n = in.read(buf);
+            if (n <= 0) return out;
+            org.json.JSONArray arr = new org.json.JSONArray(new String(buf, 0, n, StandardCharsets.UTF_8));
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject o = arr.getJSONObject(i);
+                out.add(new AlwaysOnCloudJob(
+                        o.optString("jobId"), o.optString("repo", DEFAULT_CLOUD_REPO),
+                        o.optString("task"), o.optString("mode", "autonomous"),
+                        o.optLong("runId", -1L), o.optString("status", "queued"),
+                        o.optString("resultSummary", ""), o.optLong("createdAtMs", 0L)));
+            }
+        } catch (Exception ignored) {}
+        return out;
+    }
+
+    private void saveCloudJobs(java.util.List<AlwaysOnCloudJob> jobs) {
+        File jf = new File(configFile.getParentFile(), "cloud-jobs.json");
+        try {
+            org.json.JSONArray arr = new org.json.JSONArray();
+            for (AlwaysOnCloudJob j : jobs) {
+                arr.put(new JSONObject()
+                        .put("jobId", j.jobId).put("repo", j.repo).put("task", j.task)
+                        .put("mode", j.mode).put("runId", j.runId).put("status", j.status)
+                        .put("resultSummary", j.resultSummary).put("createdAtMs", j.createdAtMs));
+            }
+            try (FileOutputStream out = new FileOutputStream(jf, false)) {
+                out.write(arr.toString(2).getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Exception ignored) {}
+    }
+
+    public AlwaysOnCloudJob dispatchAlwaysOnCloudJob(String task, String mode, String githubToken) {
+        String jobId = "sh-" + System.currentTimeMillis();
+        if (githubToken == null || githubToken.trim().isEmpty()) {
+            return recordCloudJob(jobId, DEFAULT_CLOUD_REPO, task, mode, -1L, "blocked",
+                    "Save your GitHub token in Vault under label 'GitHub' to run always-on Ubuntu cloud jobs.");
+        }
+        try {
+            GitHubCodingClient gh = new GitHubCodingClient(githubToken);
+            JSONObject inputs = buildCloudDispatchInputs(jobId, task, mode);
+            boolean ok = gh.dispatchWorkflow(DEFAULT_CLOUD_REPO, "cloud.yml", "main", inputs);
+            long runId = ok ? gh.getLatestWorkflowRunId(DEFAULT_CLOUD_REPO, "cloud.yml") : -1L;
+            return recordCloudJob(jobId, DEFAULT_CLOUD_REPO, task, mode, runId,
+                    ok ? "running" : "failed",
+                    ok ? "Dispatched to Always-On Ubuntu Cloud (" + jobId + ") — keeps running even if tablet is off."
+                       : "GitHub Actions dispatch failed — check token 'workflow' scope.");
+        } catch (Exception e) {
+            return recordCloudJob(jobId, DEFAULT_CLOUD_REPO, task, mode, -1L, "failed", e.getMessage());
+        }
+    }
+
+    public java.util.List<AlwaysOnCloudJob> syncCompletedCloudJobs(String githubToken) {
+        java.util.List<AlwaysOnCloudJob> newlyCompleted = new java.util.ArrayList<>();
+        if (githubToken == null || githubToken.trim().isEmpty()) return newlyCompleted;
+        GitHubCodingClient gh = new GitHubCodingClient(githubToken);
+        for (AlwaysOnCloudJob j : listCloudJobs()) {
+            if (!"running".equals(j.status) && !"queued".equals(j.status)) continue;
+            String raw = gh.getFileContent(j.repo, "cloud/jobs/" + j.jobId + ".json");
+            if (!raw.isEmpty()) {
+                try {
+                    JSONObject obj = new JSONObject(raw);
+                    String summary = obj.optString("summary", raw);
+                    AlwaysOnCloudJob done = recordCloudJob(j.jobId, j.repo, j.task, j.mode, j.runId, "completed", summary);
+                    newlyCompleted.add(done);
+                } catch (Exception ignored) {}
+            } else if (j.runId > 0) {
+                String st = gh.getWorkflowRunStatus(j.repo, j.runId);
+                if (st.startsWith("completed:")) {
+                    String outbox = gh.getFileContent(j.repo, "cloud/outbox.txt");
+                    AlwaysOnCloudJob done = recordCloudJob(j.jobId, j.repo, j.task, j.mode, j.runId,
+                            "completed", outbox.isEmpty() ? ("Cloud run " + j.runId + " finished (" + st + ")") : outbox);
+                    newlyCompleted.add(done);
+                }
+            }
+        }
+        return newlyCompleted;
+    }
+
+    public String stopAllActiveCloudJobs(String githubToken) {
+        int cancelled = 0;
+        GitHubCodingClient gh = (githubToken != null && !githubToken.trim().isEmpty()) ? new GitHubCodingClient(githubToken) : null;
+        for (AlwaysOnCloudJob j : listCloudJobs()) {
+            if ("running".equals(j.status) || "queued".equals(j.status)) {
+                if (gh != null && j.runId > 0) gh.cancelWorkflowRun(j.repo, j.runId);
+                recordCloudJob(j.jobId, j.repo, j.task, j.mode, j.runId, "cancelled", "Stopped by Kate.");
+                cancelled++;
+            }
+        }
+        return cancelled > 0 ? ("Stopped " + cancelled + " active cloud job(s) in the cloud.") : "No active cloud jobs were running.";
+    }
+
 }
