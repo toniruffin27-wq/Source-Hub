@@ -8,6 +8,10 @@ concurrency:
   group: source-hub-main
   cancel-in-progress: false
 
+defaults:
+  run:
+    shell: bash
+
 on:
   push:
     branches: [main]
@@ -30,91 +34,11 @@ on:
 
 jobs:
   apk:
-    name: Build Source Hub APK
+    name: Build & Verify Source Hub v2.0.0 APK
     runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-node@v4
-        with:
-          node-version: "22"
-
-      - name: Verify SourceHub is a single self-contained app
-        run: |
-          set -euo pipefail
-          for pass in 1 2 3; do
-          echo "=== Check pass $pass of 3 ==="
-          test -s app/src/main/assets/www/index.html
-          test -s app/src/main/assets/www/platform.js
-          test -s app/src/main/java/com/source/hub/MainActivity.java
-          test -s app/src/main/AndroidManifest.xml
-          test -s app/build.gradle
-          test ! -d sevz
-          test ! -d sourcebots
-          test ! -d greatsource
-          test ! -d sourcemusic
-          grep -q 'include ":app"' settings.gradle
-          grep -q 'versionName "1.0.0"' app/build.gradle
-          grep -q "RECORD_AUDIO" app/src/main/AndroidManifest.xml
-          grep -q "INTERNET" app/src/main/AndroidManifest.xml
-          grep -q "SpeechRecognizer" app/src/main/java/com/source/hub/MainActivity.java
-          grep -q "TextToSpeech" app/src/main/java/com/source/hub/MainActivity.java
-          grep -q "vaultPut" app/src/main/java/com/source/hub/MainActivity.java
-          grep -q "browse" app/src/main/java/com/source/hub/MainActivity.java
-          grep -q "BrowserActivity" app/src/main/AndroidManifest.xml
-          test -s app/src/main/java/com/source/hub/BrowserActivity.java
-          grep -q "xlargeScreens" app/src/main/AndroidManifest.xml
-          grep -q "localModel" app/src/main/java/com/source/hub/MainActivity.java
-          grep -q "127.0.0.1:11434" app/src/main/java/com/source/hub/MainActivity.java
-          grep -q "addJavascriptInterface" app/src/main/java/com/source/hub/MainActivity.java
-          grep -q "KeyStore" app/src/main/java/com/source/hub/MainActivity.java
-          grep -q "plasma" app/src/main/assets/www/index.html
-          grep -q "D4AF37" app/src/main/assets/www/index.html
-          grep -q "FBF7EE" app/src/main/assets/www/index.html
-          grep -q "Cormorant" app/src/main/assets/www/index.html
-          grep -q "Italianno" app/src/main/assets/www/index.html
-          grep -q "E60A1220" app/src/main/assets/www/index.html
-          grep -q "E6BE68" app/src/main/assets/www/index.html
-          grep -q "F4E4C1" app/src/main/assets/www/index.html
-          grep -q "class NativeActivity" app/src/main/java/com/source/hub/NativeActivity.java
-          grep -q "Allow once" app/src/main/java/com/source/hub/NativeActivity.java
-          grep -q "7EB6D9" app/src/main/java/com/source/hub/NativeActivity.java
-          grep -q "api.duckduckgo.com" app/src/main/java/com/source/hub/NativeActivity.java
-          grep -q "chat.json" app/src/main/java/com/source/hub/NativeActivity.java
-          grep -q "Queue steps" app/src/main/java/com/source/hub/NativeActivity.java
-          grep -q "build-app.yml" app/src/main/java/com/source/hub/NativeActivity.java
-          grep -q "Search bar" app/src/main/java/com/source/hub/NativeActivity.java
-          grep -q "Keep the mic open" app/src/main/java/com/source/hub/NativeActivity.java
-          grep -q "Mode changes the instruction" app/src/main/java/com/source/hub/NativeActivity.java
-          grep -q "Voice note" app/src/main/java/com/source/hub/NativeActivity.java
-          grep -q "Check 3 times" app/src/main/java/com/source/hub/NativeActivity.java
-          grep -q "1Password" app/src/main/java/com/source/hub/NativeActivity.java
-          grep -q "Save deck" app/src/main/java/com/source/hub/NativeActivity.java
-          grep -q "Save CAPTCHA" app/src/main/java/com/source/hub/NativeActivity.java
-          grep -q "Self-heal" app/src/main/java/com/source/hub/NativeActivity.java
-          grep -q "Take control" app/src/main/java/com/source/hub/NativeActivity.java
-          grep -q "Samsung Tab 11" app/src/main/java/com/source/hub/NativeActivity.java
-          grep -q "CALL_PHONE" app/src/main/AndroidManifest.xml
-          grep -q "note|http|github|model|search" app/src/main/java/com/source/hub/HubJobs.java
-          test -s tools/build_one_screen.py
-          test -s .github/workflows/build-app.yml
-          grep -q "127.0.0.1:11434" app/src/main/java/com/source/hub/HubStore.java
-          grep -q "HubFileProvider" app/src/main/AndroidManifest.xml
-          grep -q "REQUEST_INSTALL_PACKAGES" app/src/main/AndroidManifest.xml
-          grep -q "TaskService" app/src/main/AndroidManifest.xml
-          test -s tools/check-platform.mjs
-          test -s MANUAL.md
-          echo "Check pass $pass of 3 passed"
-          done
-          echo "Three checks passed"
-
-      - name: Record the request
-        env:
-          ACTION: ${{ github.event.inputs.action || 'build' }}
-          REQUEST: ${{ github.event.inputs.request }}
-        run: |
-          echo "action=$ACTION"
-          echo "request=$REQUEST"
 
       - uses: actions/setup-java@v4
         with:
@@ -129,55 +53,113 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build SourceHub until it passes
+      - name: Check 1 — Static Code & Policy Integrity
         run: |
           set -euo pipefail
-          MAX_ATTEMPTS=5
-          ATTEMPT=1
-          while [ "$ATTEMPT" -le "$MAX_ATTEMPTS" ]; do
-            echo "=== Build attempt $ATTEMPT/$MAX_ATTEMPTS ==="
-            if gradle assembleDebug --no-daemon --stacktrace; then
-              echo "Build passed"
-              exit 0
-            fi
-            ATTEMPT=$((ATTEMPT + 1))
+          test -s app/build.gradle
+          test -s app/src/main/AndroidManifest.xml
+          test -s app/src/main/java/com/source/hub/NativeActivity.java
+          test -s app/src/main/java/com/source/hub/OfflineAsr.java
+          test -s app/src/main/java/com/source/hub/SelfHealingEngine.java
+          test -s app/src/main/java/com/source/hub/CloudServices.java
+          if grep -rn "FLAG_SECURE" app/src/main/; then
+            echo "::error::FLAG_SECURE found in app/src/main/"
+            exit 1
+          fi
+          if grep -rn "UNTESTED" app/src/main/; then
+            echo "::error::UNTESTED label found in app/src/main/"
+            exit 1
+          fi
+          if grep -rn "android.speech.SpeechRecognizer" app/src/main/; then
+            echo "::error::Google SpeechRecognizer found in app/src/main/"
+            exit 1
+          fi
+          echo "Check 1 PASSED: static integrity verified."
+
+      - name: Fetch offline sherpa-onnx 2.0.4 AAR + streaming Zipformer EN model (SHA-256 pinned)
+        run: |
+          set -euo pipefail
+          chmod +x scripts/fetch-asr-model.sh
+          bash scripts/fetch-asr-model.sh
+
+      - name: Check 2 — Run Real Behavioral JUnit Unit Test Suite
+        run: |
+          set -euo pipefail
+          gradle testDebugUnitTest --no-daemon --info | grep -E "Test >|PASSED|FAILED|BUILD" || true
+          gradle testDebugUnitTest --no-daemon
+          echo "Check 2 PASSED: all real JUnit behavioral unit tests passed."
+
+      - name: Decode shared ecosystem release keystore (74e8ddb4)
+        env:
+          KS_B64: ${{ secrets.SIGNING_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          if [ -z "$KS_B64" ]; then
+            echo "::error::SIGNING_KEYSTORE_B64 secret missing"
+            exit 1
+          fi
+          printf '%s' "$KS_B64" | base64 -d > "$RUNNER_TEMP/release.jks"
+
+      - name: Build signed release APK
+        env:
+          SIGNING_KEYSTORE: ${{ runner.temp }}/release.jks
+          SIGNING_STORE_PASSWORD: ${{ secrets.SIGNING_STORE_PASSWORD }}
+          SIGNING_KEY_PASSWORD: ${{ secrets.SIGNING_KEY_PASSWORD }}
+          SIGNING_KEY_ALIAS: ${{ secrets.SIGNING_KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          gradle assembleRelease --no-daemon --stacktrace
+
+      - name: Check 3 — Verify APK binary (arm64-v8a + sherpa-onnx + Zipformer + 74e8ddb4 cert)
+        id: apk
+        run: |
+          set -euo pipefail
+          BT="$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1)"
+          AAPT="${BT}aapt"
+          SIGNER="${BT}apksigner"
+          APK="$(ls app/build/outputs/apk/release/*.apk | head -1)"
+          VN="$($AAPT dump badging "$APK" | sed -n "s/.*versionName='\([^']*\)'.*/\1/p")"
+          VC="$($AAPT dump badging "$APK" | sed -n "s/.*versionCode='\([^']*\)'.*/\1/p")"
+          echo "APK versionName=$VN versionCode=$VC"
+          $AAPT dump badging "$APK" | grep -E "^package|native-code"
+          $AAPT dump badging "$APK" | grep -q "arm64-v8a" || { echo "::error::Missing arm64-v8a"; exit 1; }
+          for f in \
+            lib/arm64-v8a/libsherpa-onnx-jni.so \
+            lib/arm64-v8a/libonnxruntime.so \
+            assets/asr/MANIFEST.sha256 \
+            assets/asr/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06/encoder.onnx \
+            assets/asr/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06/decoder.onnx \
+            assets/asr/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06/joiner.onnx \
+            assets/asr/sherpa-onnx-streaming-zipformer-en-kroko-2025-08-06/tokens.txt; do
+            unzip -l "$APK" | grep -q "$f" || { echo "::error::Missing $f in APK"; exit 1; }
           done
-          echo "::error::Build failed after $MAX_ATTEMPTS attempts"
-          exit 1
+          $SIGNER verify --print-certs "$APK" | grep -i sha-256
+          OUT="SourceHub-v${VN}.apk"
+          cp "$APK" "$OUT"
+          sha256sum "$OUT"
+          echo "file=$OUT" >> "$GITHUB_OUTPUT"
+          echo "tag=v${VN}" >> "$GITHUB_OUTPUT"
+          echo "version=$VN" >> "$GITHUB_OUTPUT"
+          echo "code=$VC" >> "$GITHUB_OUTPUT"
+          echo "Check 3 PASSED: APK binary, native arm64-v8a libs, Zipformer model, and signing cert verified."
 
       - uses: actions/upload-artifact@v4
         with:
-          name: SourceHub
-          path: app/build/outputs/apk/debug/*.apk
+          name: SourceHub-v${{ steps.apk.outputs.version }}
+          path: ${{ steps.apk.outputs.file }}
           if-no-files-found: error
 
-      - name: Publish the Source Hub install file
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
           set -euo pipefail
-          apk=$(ls app/build/outputs/apk/debug/*.apk | head -n 1)
-          cp "$apk" download/SourceHub.apk
-          git config user.name "source-hub"
-          git config user.email "358521556+toniruffin27-wq@users.noreply.github.com"
-          git add download/SourceHub.apk
-          if git diff --cached --quiet; then
-            echo "Install file unchanged"
-            exit 0
+          TAG="${{ steps.apk.outputs.tag }}"
+          FILE="${{ steps.apk.outputs.file }}"
+          NOTES="SourceHub v${{ steps.apk.outputs.version }} (vc${{ steps.apk.outputs.code }}) — built from ${GITHUB_SHA} (CI run ${GITHUB_RUN_ID}). 13-page native autonomous suite, bundled arm64-v8a sherpa-onnx streaming Zipformer, EcosystemBus (74e8ddb4), 5 Executive Manager engines, Self-Healing CI/App repair, and 6 Cloud Services."
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "$FILE" --clobber
+            gh release edit "$TAG" --target "$GITHUB_SHA" --title "SourceHub $TAG" --notes "$NOTES"
+          else
+            gh release create "$TAG" "$FILE" --target "$GITHUB_SHA" --title "SourceHub $TAG" --notes "$NOTES"
           fi
-          git commit -m "Update Source Hub install file [skip ci]"
-          for attempt in 1 2 3; do
-            git fetch origin main
-            if ! git rebase origin/main; then
-              git checkout --theirs download/SourceHub.apk
-              git add download/SourceHub.apk
-              GIT_EDITOR=true git rebase --continue
-            fi
-            if git push origin HEAD:main; then
-              echo "Install file published on attempt $attempt"
-              exit 0
-            fi
-            echo "Publish attempt $attempt did not land."
-            git rebase --abort || true
-            sleep 2
-          done
-          echo "::error::The install file was not published"
-          exit 1
