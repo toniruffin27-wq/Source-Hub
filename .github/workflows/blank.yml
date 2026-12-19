@@ -74,14 +74,22 @@ jobs:
           grep -q "E60A1220" app/src/main/assets/www/index.html
           grep -q "E6BE68" app/src/main/assets/www/index.html
           grep -q "F4E4C1" app/src/main/assets/www/index.html
+          grep -q "class NativeActivity" app/src/main/java/com/source/hub/NativeActivity.java
+          grep -q "Allow once" app/src/main/java/com/source/hub/NativeActivity.java
+          grep -q "7EB6D9" app/src/main/java/com/source/hub/NativeActivity.java
+          grep -q "api.duckduckgo.com" app/src/main/java/com/source/hub/NativeActivity.java
+          grep -q "127.0.0.1:11434" app/src/main/java/com/source/hub/HubStore.java
+          grep -q "HubFileProvider" app/src/main/AndroidManifest.xml
+          grep -q "REQUEST_INSTALL_PACKAGES" app/src/main/AndroidManifest.xml
+          grep -q "TaskService" app/src/main/AndroidManifest.xml
           test -s tools/check-platform.mjs
           test -s MANUAL.md
           echo "SourceHub single-app verification passed"
 
       - name: Record the request
         env:
-          ACTION: ${{ github.event.inputs.action || 'build' }
-          REQUEST: ${{ github.event.inputs.request }
+          ACTION: ${{ github.event.inputs.action || 'build' }}
+          REQUEST: ${{ github.event.inputs.request }}
         run: |
           echo "action=$ACTION"
           echo "request=$REQUEST"
@@ -93,7 +101,7 @@ jobs:
 
       - uses: android-actions/setup-android@v4
         with:
-          packages: platform-tools
+          packages: platforms;android-34 build-tools;34.0.0 platform-tools
 
       - uses: gradle/actions/setup-gradle@v4
         with:

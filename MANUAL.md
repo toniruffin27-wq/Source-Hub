@@ -1,172 +1,146 @@
 # Source Hub manual
 
-Source Hub is the Android app for the Samsung tablet. It stays on the tablet. It talks to GitHub with a token you save. It can edit a file in a repository, start that repository's build, open an install file, place a call, open mail, join a meeting link, and send a job to a cloud computer on GitHub.
+This is the manual for the native Source Hub build. It lists only what the app actually does. If a button is not named here, it is not in this build.
 
-It does not invent a result. If a repository does not answer, it says so. If the text you named is not in the file, it does not change the file.
+## Install
 
-Build: `d2acb5b` on `main`. Package: `com.source.hub`.
+1. Download `SourceHub.apk`.
+2. On the tablet, allow install from the browser or file app if Android asks.
+3. Open Source Hub. The first screen is a lock. The code is `0110`.
+4. Android will ask for the microphone. Allow it if you want Listen and Notes. Location is asked only when you tap Location.
 
-## Install from GitHub
+The icon opens the native screens, not the old page. The old page is still there behind the button named **Web desk**.
 
-On the tablet, open this link and download the file:
+## What you see
 
-https://github.com/toniruffin27-wq/Source-Hub/raw/main/download/SourceHub.apk
+A thin blue band sits at the top. The pages are parchment with dark text. Buttons are rounded and gold. Dark panels are the Great Source plasma color. This is the look only. Source Hub is not the Great Source AI app.
 
-Open the downloaded file. Allow install from that source. The unlock code is `0110`.
+The line under the title shows elapsed time and byte counts while a real request is running, then the result. A result is real only when that line shows an HTTP code, a saved file, or the system app that opened. The app does not mark work done by itself.
 
-If the tablet says the app was not installed, delete the old Source Hub first, then install this file. A new install clears the saved token. Put the token back in Settings.
+## Eve
 
-The repository page is https://github.com/toniruffin27-wq/Source-Hub
+Eve sends your text to the model already running on this tablet at `http://127.0.0.1:11434/api/chat`. Termux and the model are not changed by this app. The default model name is `tinyllama`. Change it in Settings if you pulled a different model, then tap **Save settings**.
 
-## First time
+- **Send** asks that model. The reply is spoken with the tablet's text-to-speech.
+- **Listen** uses the tablet speech recognizer and puts the words in the box. It does not send them unless Hands-free is checked.
+- **Stop** stops listening and stops speaking.
+- **Search** sends the box text to the DuckDuckGo instant-answer API and opens a window. Close dismisses it. If a picture URL comes back and the bytes decode, the picture is in that window. If DuckDuckGo has no answer, the window says so.
+- **Queue** stores the box text as a tablet-model task and starts the queue.
+- **Hands-free** listens again after you send by voice. This is turn by turn. It is not full-duplex. The mic can hear the speaker.
 
-1. Enter `0110`. The ring stays whole.
-2. Open Settings.
-3. Paste a GitHub token that is allowed to see `Source-Hub`, `sevz`, `sourcebots`, `great-source-ai`, and `source-music`. Contents and Actions must be allowed, or edits and builds will be refused.
-4. Tap Save, then Connect. Connect names the account and says which of those repositories answered.
-5. The token stays on the tablet. It is not printed in the chat.
+You can also type these and tap Send:
 
-## The screen
+- `search ...` or `look up ...`
+- `browse https://...` or `open https://...`
+- `fetch https://...`
+- `dial` or `call` plus a number
+- `remember ...` and `forget`
+- `report`
+- `queue ...`
+- `repos`
+- `install source hub`, `install sevz`, `install sourcebots`, `install great source`
 
-- Eve is the voice in Source Hub. Tap Eve to move through Eve, Ara, Rex, Sal, Leo, and Gork. Those change pace and pitch on the tablet voice. They are not cloned voices.
-- The mode pill changes the speaking pace: Direct, Story, Debate, Calm, Meditation.
-- The microphone stays on until you tap it again. If you start talking while it is speaking, it stops and listens.
-- Quiet turns the voice off. The words still appear.
-- List opens the long written description stored in the app.
-- Check runs the on-tablet control check three times.
-- Lock returns to the code screen.
-- Past messages shows the recent conversation.
-- Chat colors are under Settings: Mine, Source Hub, Sky, and Dusk. They change as you pick them. Save keeps them. Great Source AI restores orange, gray, blue, and peach.
+Eve, Ara, Rex, Sal, Leo, and Gork change the name and the instruction sent to the model. They are not cloned voices. **Apply persona cadence** writes a speech rate and pitch for the selected name into Settings and saves those numbers. You can still type different numbers and tap **Save settings**. **List voices** shows the voices installed on the tablet. Picking one saves it.
 
-## How to operate it
+If the tablet model does not answer and you saved an `https://` API URL, that URL is tried second. The status line says which one answered.
 
-Type or speak one instruction. You will be asked to allow a change, a build, an install, a call, or a cloud job before it runs. Allow once runs it this time. Always allow remembers that choice. Deny drops it. Saying yes approves the one open card.
+## Approval windows
 
-### Edit a file
+Mail, dial, alarm, calendar, contacts, deleting a file, GitHub writes, workflow dispatch, and installs open a window:
 
-Say it in one line:
+- **Allow once**
+- **Always allow**
+- **Deny**
 
-`change sevz app/src/main/assets/www/index.html find old text replace new text`
+Always allow is stored in the Android keystore under this app. Deny does nothing. The app does not invent a yes.
 
-Use `sourcebots`, `great-source-ai`, `source-music`, or `Source-Hub` the same way.
+## Tasks
 
-Or do it in steps:
+Kinds are Note, Web GET, GitHub GET, and Tablet model.
 
-1. `change Great Source AI`
-2. `file app/src/main/assets/www/index.html`
-3. `find old text`
-4. `replace new text`
+- **Add task** stores it in `tasks.json` on the tablet.
+- **Run queue** runs queued tasks one at a time. A notification titled **Source Hub queue** stays up while that work runs, including after you leave the app. Force-stopping Source Hub stops it.
+- **Resume unfinished** puts a task that was left `running` or `paused` back to queued and runs it.
+- **Write report** writes `report-YYYY-MM-DD.txt` from memory and the task list. It does not email itself.
 
-Source Hub reads that file. If the old text is there, it writes the new text back and tries to start `build.yml` in that repository. If the old text is not there, nothing is written. If the repository does not answer, nothing is written.
+A task is `done` only after the HTTP call or file write succeeds. Otherwise it is `stuck` and the result text is the error.
 
-The Change and Fix buttons start this same edit. They do not file a note and call it a change.
+## Files
 
-### Upgrade and self-heal
+The hub folder is private to Source Hub. **Refresh** lists names and sizes. The filter box hides names that do not match. **Open**, **Save**, and **Delete** use the file name box. **Test files** writes `check.txt`, reads it back, and deletes it, then shows those three results.
 
-`upgrade SEVZ` starts that repository's GitHub build. Upgrade all, Self-heal, and `heal` do that for each app that answers. A build starts only when the repository has a workflow named `build.yml`.
+## GitHub
 
-### Cloud computer
+Save a token in Settings first. The token is not shown again.
 
-`cloud run the check`
+- **List repos** calls GitHub `/user/repos` and prints the names and the HTTP code.
+- **Load file** reads `toniruffin27-wq/<repo>/<path>`.
+- **Save file** writes that file after approval. Load it first when the file already exists so the saved copy has the current sha.
+- **Dispatch workflow** asks GitHub to run that workflow file on `main` after approval. HTTP 204 means GitHub accepted the request. It does not mean the run finished.
+- **Refresh run** reads the latest run status and the run URL.
+- **Dispatch cloud.yml** does that for Source Hub's cloud workflow.
 
-Anything else you say, that is not an edit, an install, a call, or one of the other commands, is sent as itself. You do not say where to click or what to type.
+Repos this screen can write are the ones under `toniruffin27-wq`, including sevz, sourcebots, great-source-ai, source-music, and Source-Hub. A failed token or a GitHub error is shown. It is not reported as a success.
 
-Source Hub writes that sentence to `cloud/inbox.txt` in Source-Hub and starts the Cloud computer workflow. That workflow runs on a GitHub-hosted Ubuntu machine. A check records the job, runs the app checks, and writes `cloud/outbox.txt`. Any other sentence is the whole request. The cloud computer searches, opens the public page, and follows the link that matches. You allow it once. It does not run a free-form shell command from the chat. It does not sign in, solve a CAPTCHA, or type a card number. It does not keep the browser logged in after the job ends. It is not a Firecracker machine.
+## Web
 
-### Install an app
+- **Open** opens an `https://` address in the in-app browser. Private and local addresses are blocked. `127.0.0.1` is blocked here on purpose. The tablet model is the only local exception, and it is not a browser page.
+- **Fetch** downloads the address and shows the HTTP code, the size, and the start of the text.
+- **Search web** is the same DuckDuckGo window as Eve's Search.
 
-`install SEVZ`, `install SourceBots`, or `install Great Source AI` opens that app's file from Google Drive. You confirm the install on the tablet.
+## Notes
 
-Source Music is in the fleet as `toniruffin27-wq/source-music`. There is no Drive install file for it yet, so Install will say so. An edit can still be sent there when the token can see that repository.
+- **Start notes** keeps listening and appends the words to `meeting-notes.txt`.
+- **Stop notes** stops the microphone.
+- **Summarize notes** sends the saved notes to the tablet model and opens the reply. The model is told not to add events that are not in the notes. If the model is down, you get the error.
+- **Share notes** opens the tablet share sheet.
 
-### Create a new app
+This does not join Zoom, Meet, or Teams.
 
-Tasks, then Create. Give a name and a description. Source Hub creates a new private repository under `toniruffin27-wq` and writes a short README. The new app is not placed inside Source-Hub.
+## Device
 
-### Talk
+These open a system screen or a real download. They do not complete the outside action for you.
 
-If a model is running on the tablet, ordinary sentences go to it. It must answer with a short line and, when needed, one action: edit, install, cloud, mail, or open. Source Hub performs that action. It does not treat the model's sentence as proof that the action already happened.
+- **Dial** opens the phone app with the number filled. It does not place the call.
+- **Mail** opens the email app. It does not send the message.
+- **Alarm** opens the clock app.
+- **Calendar** opens a new event with your title.
+- **Share** opens the share sheet.
+- **Location** shows the last coarse network location, or says there isn't one.
+- **Tailscale** opens Tailscale if that app is installed. Otherwise it says not installed.
+- **Install voices** opens the system voice-data installer.
+- **Add contact** opens contacts with the name you typed. The contact is not saved until you save it there.
+- **Install Source Hub** downloads `download/SourceHub.apk` from this GitHub repo. If the bytes are an APK, the Android installer opens. You still confirm the install. If the download is not an APK, the link opens in the browser instead.
+- **Install SEVZ**, **Install SourceBots**, and **Install Great Source AI** download the Drive file ids already stored in Source Hub. Same rule: an APK opens the installer; anything else opens in the browser. Drive often returns a warning page instead of the file.
+- **Source Music** has no install file in this app. There is no button for it.
+- **Web desk** opens the previous Source Hub page. That page still talks to the same tablet bridge: speech, files, vault, GitHub, browser, mail, alarm, contacts, share, location, and the tablet model. Use the native pages for the work listed in this manual.
 
-Until the model is running, use the commands above. Source Hub will say the model is not running instead of pretending to converse.
+## Settings
 
-Install the model in Termux, and leave the first session open:
-
-```
-pkg update
-pkg install ollama
-ollama serve
-```
-
-Second session:
-
-```
-ollama pull tinyllama
-```
-
-Source Hub calls only `http://127.0.0.1:11434/api/chat`, and it asks for the model named tinyllama.
-
-### Calls, mail, and meetings
-
-- `email name@example.com your message` opens the tablet mail app with that address and message. It does not send the mail by itself.
-- Call opens the phone app. A number on the Do Not Call list is refused, including when the last digits match.
-- A voice note is saved on the tablet and handed to Eve.
-- Join accepts a Google Meet, Zoom, or Teams link and opens it. Transcribe keeps what the tablet microphone hears. Summarize keeps lines that start with todo, action, please, follow up, or we should. Source Hub does not sit in the meeting as its own participant.
-- Share hands text to another app on the tablet.
-
-### Computer on the tablet
-
-Tasks, then Computer.
-
-- The browser opens an https address. Local and private network addresses are refused.
-- Files stay on the tablet, in the current agent's screen. Copy to shared lets another agent read that file.
-- Terminal words that work: help, ls, date, pwd, echo, cat, write, rm, sessions, whoami, memory, routines, history. `sudo` is refused. Removing a file asks first.
-- Take control / Take over holds the screen for a sign-in, a passkey, a CAPTCHA, a QR code, or a bank check. You finish that step. Say resume. Source Hub does not solve CAPTCHAs.
-- A CA certificate you paste is saved on the tablet. It is not installed as a system certificate.
-
-### Agents
-
-Handoff sends a note to Eve, SEVZ, SourceBots, Great Source AI, or Source Music. A coding task files a GitHub issue on the repository you name. If you do not name one, the issue goes to Source-Hub. Track pull request records the number and whether it merged.
-
-### Connected apps
-
-A connector with a saved token calls that service's https API after you allow it. Without a token, it opens the site or the tablet app. The secret stays in the vault. The chat shows a hint, not the secret.
-
-- Gmail and Outlook open the mail app. Mail you paste can be saved as an .eml file and can wake an email routine. Source Hub does not read the inbox by itself.
-- Calendar and Reminders open the calendar and file an event.
-- Drive, Docs, Slides, OneDrive, SharePoint, OneNote, Notion, Granola, Greenhouse, and Salesforce open the site.
-- Slack, Linear, Sentry, and PagerDuty call their API when a token is saved. Otherwise they open the site.
-- Alarms open the clock with the time filled in.
-- Contacts open a new contact.
-- Location returns the tablet's last coarse location after you allow it.
-- Tailscale opens the Tailscale app when it is installed.
-- Apple Home saves a scene. It can call an https bridge only if you stored that bridge. The tablet does not speak HomeKit by itself.
-- X search stores the posts it fetched and the lists you name.
-- MCP sends an approved request to an https server you name.
-- 1Password stores the item name and opens 1Password. The password is not copied into the chat.
-
-### Pages, decks, and drawings
-
-Save page keeps the title and text in the library. Map opens OpenStreetMap for the text you typed. Save deck stores one slide per line. Publish app stores a plain app and rejects script tags. A picture or video is not generated in this build. A media prompt is kept and is sent only after you save an https endpoint in the vault.
-
-### Cart, flights, and reservations
-
-Add an item with a store name. The list is grouped by store. Checkout asks first, then opens the https checkout page you entered. Source Hub stores a card hint and the last 4 only. It never types a full card number. Cancel marks the checkout cancelled. Confirm fraud check records that you confirmed a mail. It does not read the inbox. Flight search opens Google Flights and stops after 60 in an hour or 200 in a day. Reservation opens a search and files a calendar event.
-
-### Routines, skills, and memory
-
-Teach a task saves the request and the last browser address as a skill. A routine can repeat after the number of minutes you set, or wait for `email`, `github:merged`, `github:opened`, `webhook:NAME`, or another trigger you type. Routines run while Source Hub is open. They stop when you leave the app. Say `remember ...` to keep a line. Say `forget` to clear them.
-
-### Vault and rules
-
-Secure Form saves a secret in the Android vault. A team-scoped request cannot read a personal secret. A rule is `ask`, `allow`, or `deny`, then the action, for example `deny dial`. A saved deny overrides a personal allow.
+- Model name, speech rate, and pitch.
+- Optional `https://` API URL and key, used only if the tablet model does not answer.
+- GitHub token.
+- **Save settings**
+- **Clear saved approvals** deletes Always allow for mail, dial, installs, GitHub writes, and the other approval windows. It does not delete the GitHub token.
+- **List voices**
+- **List tablet models** calls `http://127.0.0.1:11434/api/tags`.
+- **Test tablet model** sends one short request and shows the HTTP code, the byte count, the time, and the text or the error.
 
 ## What this build does not do
 
-- It does not clone a voice, and it does not run a full-duplex speech engine. It uses the tablet voice and microphone.
-- It does not keep a Firecracker machine. The cloud job is the GitHub workflow described above.
-- It does not edit a repository the token cannot see.
-- It does not type a full card number, solve a CAPTCHA, or bypass a sign-in.
-- It does not keep routines running after you leave the app.
-- There is no separate Mac or Windows app in this repository.
+- It does not clone a voice from a sample.
+- It does not keep a full-duplex call with overlap the way a phone call does.
+- It does not place phone calls, send email, or sit inside Zoom, Meet, or Teams.
+- It does not contain fake connector accounts. There is no list of thirty connected apps.
+- It does not pretend to be Grok or Max. Eve can ask the local model, search DuckDuckGo's instant answer, fetch an https page, and run the jobs above.
+- It does not change Termux.
+- It does not install Source Music.
+- The cloud computer is the GitHub Action `cloud.yml`. Dispatch starts it. Refresh run shows its status. The tablet is not that computer.
 
-The Check button must say three checks clear. That run covers 86 controls, three times.
+## A normal test on the tablet
+
+1. Open the app and enter `0110`.
+2. Settings, **Test tablet model**. You want an HTTP code in the 200s and a short reply. If it says the model failed, start the model you already installed in Termux and try again.
+3. Files, **Test files**. The line should include `saved`, `read ok`, and `removed`.
+4. Eve, type `search saturn` and tap Search. The window should be a DuckDuckGo result or a clear no-answer line, with Close.
+5. Do not trust a sentence from the model that says it sent mail or edited a repo. Trust the status line and the GitHub or system screen.
