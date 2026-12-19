@@ -98,6 +98,7 @@ public class NativeActivity extends Activity {
     private boolean sessionWarned;
     private boolean scriptArmed;
     private boolean voiceNoteMode;
+    private boolean held;
     private int scriptPos;
     private ArrayList<String> scriptSays = new ArrayList<String>();
     private String lastSpoken = "";
@@ -700,7 +701,17 @@ public class NativeActivity extends Activity {
         addButton(col, "Install SEVZ", v -> installUrl("sevz", "https://drive.google.com/uc?export=download&id=1ofJJIazb_b6M4PoHK7Ef7Nc5B9yDApeL"));
         addButton(col, "Install SourceBots", v -> installUrl("sourcebots", "https://drive.google.com/uc?export=download&id=1zuGReDKbELJokze8cIaLySyPcE-912O0"));
         addButton(col, "Install Great Source AI", v -> installUrl("great-source", "https://drive.google.com/uc?export=download&id=1tPgsvmLrEdqDdj3dl8gJDbVjef_535n7"));
-        col.addView(label("Source Music has no install file in this app."));
+        col.addView(label("Source Music has no install file in this app. Change and Fix still file the request on GitHub."));
+        col.addView(label("Samsung Tab 11"));
+        addButton(col, "Self-heal", v -> fleet("Source-Hub", "Self-heal"));
+        addButton(col, "Change SEVZ", v -> fleet("sevz", "Change"));
+        addButton(col, "Fix SEVZ", v -> fleet("sevz", "Fix"));
+        addButton(col, "Change SourceBots", v -> fleet("sourcebots", "Change"));
+        addButton(col, "Fix SourceBots", v -> fleet("sourcebots", "Fix"));
+        addButton(col, "Change Great Source AI", v -> fleet("great-source-ai", "Change"));
+        addButton(col, "Fix Great Source AI", v -> fleet("great-source-ai", "Fix"));
+        addButton(col, "Change Source Music", v -> fleet("source-music", "Change"));
+        addButton(col, "Fix Source Music", v -> fleet("source-music", "Fix"));
         addButton(col, "Web desk", v -> startActivity(new Intent(this, MainActivity.class)));
         return scroll(col);
     }
@@ -827,6 +838,24 @@ public class NativeActivity extends Activity {
     private boolean command(String raw) {
         String text = raw.trim();
         String low = text.toLowerCase(Locale.US);
+        if (low.equals("take control") || low.equals("take over")) {
+            held = true;
+            headerStatus.setText("Take control. Finish the step, then say resume.");
+            return true;
+        }
+        if (low.equals("resume")) {
+            held = false;
+            headerStatus.setText("Going.");
+            return true;
+        }
+        if (held) {
+            headerStatus.setText("Take control is still on. Say resume when that step is done.");
+            return true;
+        }
+        if (low.equals("self-heal") || low.equals("self heal")) {
+            fleet("Source-Hub", "Self-heal");
+            return true;
+        }
         if (low.equals("build") || low.equals("build app")) {
             show("build");
             headerStatus.setText("Build is open. The tablet does not compile. Dispatch build asks GitHub.");
@@ -2276,6 +2305,10 @@ public class NativeActivity extends Activity {
     private View buildSystems() {
         LinearLayout col = page();
         col.addView(label("Cart, flight, deck, vault handoff, and a spoken voice note."));
+        addButton(col, "Take control", v -> {
+            held = true;
+            headerStatus.setText("Take control. Finish the step, then say resume.");
+        });
         addButton(col, "Voice note", v -> {
             voiceNoteMode = true;
             startListen(false, false);
@@ -2358,11 +2391,44 @@ public class NativeActivity extends Activity {
         }
     }
 
+    private void fleet(String repo, String action) {
+        approve("github-dispatch", action + " " + repo + " on GitHub?", () -> bg(action, outcome -> {
+            String token = HubStore.vaultGet(this, "github-token");
+            if (token.length() == 0) {
+                outcome.detail = "No GitHub token saved.";
+                outcome.ui = () -> headerStatus.setText(outcome.detail);
+                return;
+            }
+            String body = "{\"title\":\"" + action + " " + repo + "\",\"body\":\"Asked from Source Hub on this tablet.\"}";
+            HubStore.Net net = HubStore.github("POST", "/repos/toniruffin27-wq/Source-Hub/issues", token, body);
+            outcome.bytes = net.bytes;
+            outcome.detail = net.ok ? (action + " filed for " + repo + ".") : ("GitHub HTTP " + net.code);
+            outcome.ui = () -> headerStatus.setText(outcome.detail);
+        }));
+    }
+
     private void checkThree() {
         StringBuilder failed = new StringBuilder();
         for (int pass = 1; pass <= 3; pass++) {
+            String body = "pass-" + pass;
+            if (!"saved".equals(HubStore.write(this, "check-pass.txt", body)) || !body.equals(HubStore.read(this, "check-pass.txt"))) {
+                failed.append("Pass ").append(pass).append(": file check failed. ");
+            }
+            HubStore.remove(this, "check-pass.txt");
+            String secret = "secret-" + pass;
+            String put = HubStore.vaultPut(this, "check-secret", secret);
+            String got = HubStore.vaultGet(this, "check-secret");
+            HubStore.remove(this, "vault-check-secret.bin");
+            if (!"saved".equals(put) || !secret.equals(got)) {
+                failed.append("Pass ").append(pass).append(": vault check failed. ");
+            }
+            if (!HubStore.blockedHost("localhost") || HubStore.blockedHost("github.com")) {
+                failed.append("Pass ").append(pass).append(": site rules failed. ");
+            }
+            if (pages == null || pages.findViewWithTag("systems") == null) {
+                failed.append("Pass ").append(pass).append(": Systems screen missing. ");
+            }
             if (tts == null) failed.append("Pass ").append(pass).append(": voice missing. ");
-            if (pages == null) failed.append("Pass ").append(pass).append(": screens missing. ");
         }
         if (failed.length() == 0) {
             headerStatus.setText("3 checks clear");

@@ -91,6 +91,9 @@ jobs:
           grep -q "1Password" app/src/main/java/com/source/hub/NativeActivity.java
           grep -q "Save deck" app/src/main/java/com/source/hub/NativeActivity.java
           grep -q "Save CAPTCHA" app/src/main/java/com/source/hub/NativeActivity.java
+          grep -q "Self-heal" app/src/main/java/com/source/hub/NativeActivity.java
+          grep -q "Take control" app/src/main/java/com/source/hub/NativeActivity.java
+          grep -q "Samsung Tab 11" app/src/main/java/com/source/hub/NativeActivity.java
           grep -q "CALL_PHONE" app/src/main/AndroidManifest.xml
           grep -q "note|http|github|model|search" app/src/main/java/com/source/hub/HubJobs.java
           test -s tools/build_one_screen.py

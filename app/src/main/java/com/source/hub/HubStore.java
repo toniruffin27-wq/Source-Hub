@@ -53,7 +53,12 @@ public final class HubStore {
         try {
             FileInputStream in = new FileInputStream(file);
             byte[] data = new byte[(int) Math.min(file.length(), 200000)];
-            int n = in.read(data);
+            int n = 0;
+            while (n < data.length) {
+                int got = in.read(data, n, data.length - n);
+                if (got < 0) break;
+                n += got;
+            }
             in.close();
             if (n <= 0) return "";
             return new String(data, 0, n, StandardCharsets.UTF_8);
