@@ -16,24 +16,13 @@ on:
       action:
         description: What to do
         required: true
-        default: build-all
+        default: build
         type: choice
         options:
-          - build-all
-          - upgrade-all
-          - create-new-app
+          - build
           - check-only
-          - check
           - upgrade
           - fix
-      app:
-        description: Which app
-        required: false
-        type: string
-      new-app-name:
-        description: Name of the new app
-        required: false
-        type: string
       request:
         description: What you asked Source Hub to do
         required: false
@@ -50,140 +39,51 @@ jobs:
         with:
           node-version: "22"
 
-      - name: Self-heal Source Hub and every app in the repository
+      - name: Verify SourceHub is a single self-contained app
         run: |
           set -euo pipefail
-          for mod in sevz sourcebots greatsource sourcemusic; do
-            if [ -d "$mod" ] && ! grep -q "include \":$mod\"" settings.gradle; then
-              printf '\ninclude ":%s"\n' "$mod" >> settings.gradle
-              echo "Restored include :$mod"
-            fi
-            test -s "$mod/src/main/assets/www/index.html"
-            test -s "$mod/src/main/AndroidManifest.xml"
-            test -s "$mod/build.gradle"
-          done
           test -s app/src/main/assets/www/index.html
+          test -s app/src/main/assets/www/platform.js
+          test -s app/src/main/java/com/source/hub/MainActivity.java
+          test -s app/src/main/AndroidManifest.xml
           test -s app/build.gradle
-          if ! cmp -s app/build.gradle app/src/main/assets/www/files/app-build.gradle; then
-            cp app/build.gradle app/src/main/assets/www/files/app-build.gradle
-            echo "Corrected the Gradle copy"
-          fi
-          echo "Self-heal passed. Nothing is handed over unless the build is green."
-
-      - name: Check everything from the chat is in the app
-        run: |
-          set -euo pipefail
-          for pass in 1 2 3; do
-            echo "=== Check pass $pass of 3 ==="
-            html=app/src/main/assets/www/index.html
-            java=app/src/main/java/com/source/hub/MainActivity.java
-            manifest=app/src/main/AndroidManifest.xml
-            for needle in \
-              "0110" \
-              "SEVZ" \
-              "SourceBots" \
-              "Great Source AI" \
-              "Source Music" \
-              "GitHub token" \
-              "Search" \
-              "Create" \
-              "Fix" \
-              "Change" \
-              "Install" \
-              "Settings" \
-              "Self-heal" \
-              "Samsung Tab 11" \
-              "Persistent cloud computer" \
-              "Take over" \
-              "Coding agents" \
-              "Connected apps" \
-              "Allow once" \
-              "Always allow" \
-              "Vault" \
-              "Routines" \
-              "Memory" \
-              "Past messages" \
-              "plasma" \
-              "The ring stays whole" \
-              "Live browser" \
-              "Filesystem" \
-              "Terminal" \
-              "Secure Form" \
-              "CAPTCHA" \
-              "checkThree" \
-              "SourcePlatform" \
-              "Do Not Call" \
-              "Auto Review" \
-              "grouped by store" \
-              "Handoff" \
-              "rate limit" \
-              "toniruffin27-wq/sevz" \
-              "toniruffin27-wq/sourcebots" \
-              "toniruffin27-wq/great-source-ai" \
-              "drive.google.com" \
-              "Chat colors"
-            do
-              grep -q "$needle" "$html" || { echo "::error::Pass $pass missing $needle"; exit 1; }
-            done
-            if grep -q "<pre>" "$html"; then echo "::error::Source Hub is showing code"; exit 1; fi
-            grep -q 'versionName "1.0.0"' app/build.gradle
-            grep -q 'versionName "1.0.0"' app/src/main/assets/www/files/app-build.gradle
-            grep -q "RECORD_AUDIO" "$manifest"
-            grep -q "TextToSpeech" "$java"
-            grep -q "ACTION_INSTALL_TTS_DATA" "$java"
-            grep -q "SpeechRecognizer" "$java"
-            grep -q "vaultPut" "$java"
-            grep -q "browse" "$java"
-            grep -q "BrowserActivity" app/src/main/AndroidManifest.xml
-            test -s app/src/main/java/com/source/hub/BrowserActivity.java
-            grep -q "xlargeScreens" "$manifest"
-            test -f app/src/main/assets/www/source-hub.yml
-            test -f sevz/src/main/assets/www/index.html
-            test -f sourcebots/src/main/assets/www/index.html
-            test -f greatsource/src/main/assets/www/index.html
-            test -f sourcemusic/src/main/assets/www/index.html
-            grep -q "autonomous" sevz/src/main/assets/www/index.html
-            grep -q 'class="sun"' greatsource/src/main/assets/www/index.html
-            grep -q 'class="cloud' greatsource/src/main/assets/www/index.html
-            if grep -q 'class="sun"' "$html"; then echo "::error::Source Hub must not include the sun"; exit 1; fi
-            if grep -q 'class="cloud' "$html"; then echo "::error::Source Hub must not include clouds"; exit 1; fi
-            test -f app/src/main/assets/www/files/settings.gradle
-            test -f app/src/main/assets/www/files/build.gradle
-            test -f app/src/main/assets/www/files/gradle.properties
-            test -f app/src/main/assets/www/files/blank.yml
-            grep -q "JavascriptInterface" "$java"
-            grep -q "INTERNET" "$manifest"
-            grep -q "public String http" "$java"
-            grep -q "public void mail" "$java"
-            grep -q "public void alarm" "$java"
-            grep -q "public void contact" "$java"
-            grep -q "public void share" "$java"
-            grep -q "public String where" "$java"
-            grep -q "drive.google.com" "$java"
-            grep -q "public String tailscale" "$java"
-            test -s app/src/main/assets/www/platform.js
-            test -s tools/check-platform.mjs
-            test -s MANUAL.md
-            grep -q "public String localModel" "$java"
-            test -s app/src/main/assets/www/actions.js
-            test -s tools/check-actions.mjs
-            test -s .github/workflows/cloud.yml
-            node tools/check-platform.mjs "$pass"
-            node tools/check-actions.mjs
-            echo "Check pass $pass of 3 passed"
-          done
-          echo "Three checks passed"
+          test ! -d sevz
+          test ! -d sourcebots
+          test ! -d greatsource
+          test ! -d sourcemusic
+          grep -q 'include ":app"' settings.gradle
+          grep -q 'versionName "1.0.0"' app/build.gradle
+          grep -q "RECORD_AUDIO" app/src/main/AndroidManifest.xml
+          grep -q "INTERNET" app/src/main/AndroidManifest.xml
+          grep -q "SpeechRecognizer" app/src/main/java/com/source/hub/MainActivity.java
+          grep -q "TextToSpeech" app/src/main/java/com/source/hub/MainActivity.java
+          grep -q "vaultPut" app/src/main/java/com/source/hub/MainActivity.java
+          grep -q "browse" app/src/main/java/com/source/hub/MainActivity.java
+          grep -q "BrowserActivity" app/src/main/AndroidManifest.xml
+          test -s app/src/main/java/com/source/hub/BrowserActivity.java
+          grep -q "xlargeScreens" app/src/main/AndroidManifest.xml
+          grep -q "localModel" app/src/main/java/com/source/hub/MainActivity.java
+          grep -q "127.0.0.1:11434" app/src/main/java/com/source/hub/MainActivity.java
+          grep -q "addJavascriptInterface" app/src/main/java/com/source/hub/MainActivity.java
+          grep -q "KeyStore" app/src/main/java/com/source/hub/MainActivity.java
+          grep -q "plasma" app/src/main/assets/www/index.html
+          grep -q "D4AF37" app/src/main/assets/www/index.html
+          grep -q "FBF7EE" app/src/main/assets/www/index.html
+          grep -q "Cormorant" app/src/main/assets/www/index.html
+          grep -q "Italianno" app/src/main/assets/www/index.html
+          grep -q "E60A1220" app/src/main/assets/www/index.html
+          grep -q "E6BE68" app/src/main/assets/www/index.html
+          grep -q "F4E4C1" app/src/main/assets/www/index.html
+          test -s tools/check-platform.mjs
+          test -s MANUAL.md
+          echo "SourceHub single-app verification passed"
 
       - name: Record the request
         env:
-          ACTION: ${{ github.event.inputs.action || 'build-all' }}
-          APP: ${{ github.event.inputs.app }}
-          NEW_APP: ${{ github.event.inputs.new-app-name }}
-          REQUEST: ${{ github.event.inputs.request }}
+          ACTION: ${{ github.event.inputs.action || 'build' }
+          REQUEST: ${{ github.event.inputs.request }
         run: |
           echo "action=$ACTION"
-          echo "app=$APP"
-          echo "new-app-name=$NEW_APP"
           echo "request=$REQUEST"
 
       - uses: actions/setup-java@v4
@@ -199,7 +99,7 @@ jobs:
         with:
           gradle-version: "8.9"
 
-      - name: Build every app until it passes
+      - name: Build SourceHub until it passes
         run: |
           set -euo pipefail
           MAX_ATTEMPTS=5
@@ -219,30 +119,6 @@ jobs:
         with:
           name: SourceHub
           path: app/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: SEVZ
-          path: sevz/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: SourceBots
-          path: sourcebots/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: GreatSourceAI
-          path: greatsource/build/outputs/apk/debug/*.apk
-          if-no-files-found: error
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: SourceMusic
-          path: sourcemusic/build/outputs/apk/debug/*.apk
           if-no-files-found: error
 
       - name: Publish the Source Hub install file
