@@ -156,8 +156,16 @@ public class NativeActivity extends Activity {
         getWindow().setBackgroundDrawable(new ColorDrawable(PARCHMENT));
         View decor = getWindow().getDecorView();
         decor.setSystemUiVisibility(decor.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
-        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 21);
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED
+                || (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED)) {
+            java.util.ArrayList<String> needed = new java.util.ArrayList<String>();
+            if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.RECORD_AUDIO);
+            }
+            if (Build.VERSION.SDK_INT >= 33 && checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+                needed.add(Manifest.permission.POST_NOTIFICATIONS);
+            }
+            if (needed.size() > 0) requestPermissions(needed.toArray(new String[0]), 21);
         }
         tts = new TextToSpeech(this, status -> {
             ttsReady = status == TextToSpeech.SUCCESS;
@@ -313,6 +321,7 @@ public class NativeActivity extends Activity {
         personaSpinner = new Spinner(this);
         personaSpinner.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"Eve", "Ara", "Rex", "Sal", "Leo", "Gork"}));
         col.addView(personaSpinner);
+        addButton(col, "Apply persona cadence", v -> applyPersonaCadence());
         handsFree = new CheckBox(this);
         handsFree.setText("Hands-free: after Eve speaks, listen again");
         handsFree.setTextColor(INK);
@@ -352,7 +361,7 @@ public class NativeActivity extends Activity {
 
     private View buildTasks() {
         LinearLayout col = page();
-        col.addView(label("Queued work survives if you leave this page. Resume unfinished puts a stopped running task back in the queue. The tablet can stop the work when the app is closed."));
+        col.addView(label("Queued work keeps a notification up while it runs, including after you leave this page. Force-stopping the app stops it. Resume unfinished puts a stopped running task back in the queue."));
         taskKind = new Spinner(this);
         taskKind.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"Note", "Web GET", "GitHub GET", "Tablet model"}));
         col.addView(taskKind);
@@ -532,6 +541,7 @@ public class NativeActivity extends Activity {
         EditText token = field("GitHub token");
         col.addView(token);
         addButton(col, "Save settings", v -> saveSettings(token.getText().toString()));
+        addButton(col, "Clear saved approvals", v -> headerStatus.setText(HubStore.clearApprovals(this)));
         addButton(col, "List voices", v -> listVoices());
         addButton(col, "List tablet models", v -> listModels());
         addButton(col, "Test tablet model", v -> testModel());
@@ -584,6 +594,25 @@ public class NativeActivity extends Activity {
             headerStatus.setText("Token " + HubStore.vaultPut(this, "github-token", token.trim()));
         }
         apiKey.setText("");
+    }
+
+    private void applyPersonaCadence() {
+        Object selected = personaSpinner.getSelectedItem();
+        String name = selected == null ? "Eve" : selected.toString();
+        float nextRate = 1f;
+        float nextPitch = 1.05f;
+        if ("Ara".equals(name)) { nextRate = 0.92f; nextPitch = 1.2f; }
+        else if ("Rex".equals(name)) { nextRate = 0.88f; nextPitch = 0.8f; }
+        else if ("Sal".equals(name)) { nextRate = 1f; nextPitch = 1f; }
+        else if ("Leo".equals(name)) { nextRate = 1.12f; nextPitch = 0.95f; }
+        else if ("Gork".equals(name)) { nextRate = 0.8f; nextPitch = 0.78f; }
+        rateField.setText(Float.toString(nextRate));
+        pitchField.setText(Float.toString(nextPitch));
+        applyVoiceSettings();
+        HubStore.write(this, "persona.txt", name);
+        HubStore.write(this, "rate.txt", Float.toString(rate));
+        HubStore.write(this, "pitch.txt", Float.toString(pitch));
+        headerStatus.setText(name + " cadence saved. Rate " + rate + ", pitch " + pitch + ". Tablet voice, not a clone.");
     }
 
     private void show(String tag) {

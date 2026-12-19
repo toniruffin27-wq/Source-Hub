@@ -140,6 +140,16 @@ public final class HubStore {
         }
     }
 
+    public static String clearApprovals(Context context) {
+        String[] names = hubDir(context).list();
+        if (names == null) return "0 cleared";
+        int n = 0;
+        for (String name : names) {
+            if (name.startsWith("vault-allow-") && name.endsWith(".bin") && new File(hubDir(context), name).delete()) n++;
+        }
+        return n + " cleared";
+    }
+
     public static boolean allowed(Context context, String action) {
         return "yes".equals(vaultGet(context, "allow-" + action));
     }

@@ -40,7 +40,7 @@ You can also type these and tap Send:
 - `repos`
 - `install source hub`, `install sevz`, `install sourcebots`, `install great source`
 
-Eve, Ara, Rex, Sal, Leo, and Gork change the name and the instruction sent to the model. They are not cloned voices. Speech rate and pitch are the numbers in Settings. **List voices** shows the voices installed on the tablet. Picking one saves it.
+Eve, Ara, Rex, Sal, Leo, and Gork change the name and the instruction sent to the model. They are not cloned voices. **Apply persona cadence** writes a speech rate and pitch for the selected name into Settings and saves those numbers. You can still type different numbers and tap **Save settings**. **List voices** shows the voices installed on the tablet. Picking one saves it.
 
 If the tablet model does not answer and you saved an `https://` API URL, that URL is tried second. The status line says which one answered.
 
@@ -59,8 +59,8 @@ Always allow is stored in the Android keystore under this app. Deny does nothing
 Kinds are Note, Web GET, GitHub GET, and Tablet model.
 
 - **Add task** stores it in `tasks.json` on the tablet.
-- **Run queue** runs queued tasks one at a time.
-- **Resume unfinished** puts a task that was left `running` or `paused` back to queued and runs it. Android can stop the work when you swipe the app away. Resume is how you continue it.
+- **Run queue** runs queued tasks one at a time. A notification titled **Source Hub queue** stays up while that work runs, including after you leave the app. Force-stopping Source Hub stops it.
+- **Resume unfinished** puts a task that was left `running` or `paused` back to queued and runs it.
 - **Write report** writes `report-YYYY-MM-DD.txt` from memory and the task list. It does not email itself.
 
 A task is `done` only after the HTTP call or file write succeeds. Otherwise it is `stuck` and the result text is the error.
@@ -121,6 +121,7 @@ These open a system screen or a real download. They do not complete the outside 
 - Optional `https://` API URL and key, used only if the tablet model does not answer.
 - GitHub token.
 - **Save settings**
+- **Clear saved approvals** deletes Always allow for mail, dial, installs, GitHub writes, and the other approval windows. It does not delete the GitHub token.
 - **List voices**
 - **List tablet models** calls `http://127.0.0.1:11434/api/tags`.
 - **Test tablet model** sends one short request and shows the HTTP code, the byte count, the time, and the text or the error.
