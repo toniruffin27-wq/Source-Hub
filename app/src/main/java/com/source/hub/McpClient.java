@@ -58,7 +58,7 @@ public final class McpClient {
 
     public String send(String serverUrl, JSONObject rpc, String bearerToken) {
         if (serverUrl == null || !serverUrl.startsWith("http")) {
-            return "{"error":"Invalid MCP server URL"}";
+            return "{\"error\":\"Invalid MCP server URL\"}";
         }
         try {
             HttpURLConnection conn = (HttpURLConnection) new URL(serverUrl).openConnection();
@@ -84,7 +84,7 @@ public final class McpClient {
             conn.disconnect();
             return sb.toString().trim();
         } catch (Exception e) {
-            return "{"error":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
+            return "{\"error\":" + JSONObject.quote(String.valueOf(e.getMessage())) + "}";
         }
     }
 }

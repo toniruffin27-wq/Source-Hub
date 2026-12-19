@@ -87,7 +87,7 @@ public final class CloudServices {
     public String runCloudLinuxJob(String command, String bearerToken, String githubToken) {
         String vmUrl = getEndpointUrl(KEY_LINUX_VM_URL);
         if (vmUrl.startsWith("https://")) {
-            return postJson(vmUrl + "/exec", "{"command":" + JSONObject.quote(command) + "}", bearerToken);
+            return postJson(vmUrl + "/exec", "{\"command\":" + JSONObject.quote(command) + "}", bearerToken);
         }
         if (githubToken != null && !githubToken.trim().isEmpty()) {
             GitHubCodingClient gh = new GitHubCodingClient(githubToken);
@@ -144,14 +144,14 @@ public final class CloudServices {
         if (!url.startsWith("https://")) {
             return "Configure Hosted Agent Email & Public Webhook endpoint first.";
         }
-        return postJson(url + "/webhooks", "{"routineId":" + JSONObject.quote(routineId) + "}", bearerToken);
+        return postJson(url + "/webhooks", "{\"routineId\":" + JSONObject.quote(routineId) + "}", bearerToken);
     }
 
     // 5. Cloud-Hosted Public URLs for Pages & Web Apps (real GitHub Pages publisher)
     public String publishPublicPage(String slug, String html, String githubToken) {
         String host = getEndpointUrl(KEY_PAGES_HOST_URL);
         if (host.startsWith("https://")) {
-            return postJson(host + "/publish", "{"slug":" + JSONObject.quote(slug) + ","html":" + JSONObject.quote(html) + "}", "");
+            return postJson(host + "/publish", "{\"slug\":" + JSONObject.quote(slug) + ",\"html\":" + JSONObject.quote(html) + "}", "");
         }
         if (githubToken != null && !githubToken.trim().isEmpty()) {
             return new GitHubCodingClient(githubToken).publishGitHubPage("toniruffin27-wq/Source-Hub", slug, html);
@@ -165,7 +165,7 @@ public final class CloudServices {
         if (!url.startsWith("https://")) {
             return "Using direct OAuth PKCE & live search fallback for " + category + ": " + query;
         }
-        return postJson(url + "/feed", "{"category":" + JSONObject.quote(category) + ","query":" + JSONObject.quote(query) + "}", bearerToken);
+        return postJson(url + "/feed", "{\"category\":" + JSONObject.quote(category) + ",\"query\":" + JSONObject.quote(query) + "}", bearerToken);
     }
 
     private String postJson(String urlStr, String body, String bearer) {

@@ -166,7 +166,7 @@ public class BrowserActivity extends Activity {
         String js = "(function(){if(window.__shRec)return;window.__shRec=true;"
                 + "document.addEventListener('click',function(e){var t=e.target;var sel=t.id?('#'+t.id):(t.tagName.toLowerCase());"
                 + "SourceHubRecorder.onUserAction('CLICK:'+sel);},true);"
-                + "document.addEventListener('change',function(e){var t=e.target;var sel=t.id?('#'+t.id):(t.name?('[name="'+t.name+'"]'):t.tagName.toLowerCase());"
+                + "document.addEventListener('change',function(e){var t=e.target;var sel=t.id?('#'+t.id):(t.name?('[name=\"'+t.name+'\"]'):t.tagName.toLowerCase());"
                 + "SourceHubRecorder.onUserAction('FILL:'+sel+'='+t.value);},true);})();";
         webView.evaluateJavascript(js, null);
     }

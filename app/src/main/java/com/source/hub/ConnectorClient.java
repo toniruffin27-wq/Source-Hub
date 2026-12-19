@@ -80,12 +80,12 @@ public final class ConnectorClient {
                 conn.setRequestProperty("Notion-Version", "2022-06-28");
                 conn.setRequestProperty("Content-Type", "application/json");
                 conn.setDoOutput(true);
-                try (OutputStream os = conn.getOutputStream()) { os.write("{"page_size":5}".getBytes(StandardCharsets.UTF_8)); }
+                try (OutputStream os = conn.getOutputStream()) { os.write("{\"page_size\":5}".getBytes(StandardCharsets.UTF_8)); }
             } else if ("Linear".equals(name)) {
                 conn.setRequestProperty("Content-Type", "application/json");
                 conn.setDoOutput(true);
                 try (OutputStream os = conn.getOutputStream()) {
-                    os.write("{"query":"{ viewer { id name } }"}".getBytes(StandardCharsets.UTF_8));
+                    os.write("{\"query\":\"{ viewer { id name } }\"}".getBytes(StandardCharsets.UTF_8));
                 }
             }
             int code = conn.getResponseCode();
