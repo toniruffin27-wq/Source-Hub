@@ -4,6 +4,16 @@
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+    <queries>
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
+        <intent>
+            <action android:name="android.intent.action.TTS_SERVICE" />
+        </intent>
+        <package android:name="com.tailscale.ipn" />
+    </queries>
     <supports-screens
         android:smallScreens="true"
         android:normalScreens="true"
@@ -17,7 +27,7 @@
         android:hardwareAccelerated="true"
         android:usesCleartextTraffic="true">
         <activity
-            android:name=".MainActivity"
+            android:name=".NativeActivity"
             android:exported="true"
             android:resizeableActivity="true"
             android:screenOrientation="unspecified"
@@ -28,8 +38,22 @@
             </intent-filter>
         </activity>
         <activity
+            android:name=".MainActivity"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:screenOrientation="unspecified"
+            android:configChanges="orientation|screenSize|keyboardHidden" />
+        <activity
             android:name=".BrowserActivity"
             android:exported="false"
             android:resizeableActivity="true" />
+        <service
+            android:name=".TaskService"
+            android:exported="false" />
+        <provider
+            android:name=".HubFileProvider"
+            android:authorities="com.source.hub.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>
