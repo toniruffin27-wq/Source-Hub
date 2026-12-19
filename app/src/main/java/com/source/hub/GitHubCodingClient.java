@@ -30,6 +30,52 @@ public final class GitHubCodingClient {
         return !token.isEmpty();
     }
 
+
+    public static JSONObject buildCreateRepoPayload(String name, String description, boolean isPrivate) throws Exception {
+        String safeName = sanitizeRepoName(name);
+        return new JSONObject()
+                .put("name", safeName)
+                .put("description", description == null || description.trim().isEmpty()
+                        ? "Android app created by SourceHub" : description.trim())
+                .put("private", isPrivate)
+                .put("auto_init", true);
+    }
+
+    public static String sanitizeRepoName(String raw) {
+        String s = (raw == null ? "source-app" : raw.trim())
+                .replaceAll("[^A-Za-z0-9._-]+", "-")
+                .replaceAll("-{2,}", "-")
+                .replaceAll("^-+|-+$", "");
+        return s.isEmpty() ? "source-app" : s;
+    }
+
+    /**
+     * Creates a brand-new repository on Kate's GitHub account via POST /user/repos.
+     * Returns the repo's full_name (e.g. "toniruffin27-wq/my-app") or "" on failure.
+     */
+    public String createRepository(String name, String description, boolean isPrivate) {
+        if (!hasToken()) return "";
+        try {
+            JSONObject payload = buildCreateRepoPayload(name, description, isPrivate);
+            String resp = request("POST", API + "/user/repos", payload.toString());
+            if (resp == null || resp.trim().isEmpty()) return "";
+            JSONObject obj = new JSONObject(resp);
+            return obj.optString("full_name", "");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
+    public String getAuthenticatedUser() {
+        if (!hasToken()) return "";
+        String body = request("GET", API + "/user", null);
+        try {
+            return new JSONObject(body).optString("login", "");
+        } catch (Exception e) {
+            return "";
+        }
+    }
+
     public List<String> listRepos() {
         List<String> out = new ArrayList<>();
         String body = request("GET", API + "/user/repos?per_page=30&sort=updated", null);
@@ -222,7 +268,7 @@ public final class GitHubCodingClient {
         conn.setConnectTimeout(6000);
         conn.setReadTimeout(15000);
         conn.setRequestProperty("Accept", "application/vnd.github+json");
-        conn.setRequestProperty("User-Agent", "SourceHub-v2.0.0");
+        conn.setRequestProperty("User-Agent", "SourceHub-v2.1.0");
         if (!token.isEmpty()) {
             conn.setRequestProperty("Authorization", "Bearer " + token);
         }

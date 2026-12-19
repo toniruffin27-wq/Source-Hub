@@ -17,11 +17,11 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Full-duplex live voice call engine for Eve:
+ * Full-duplex live voice call engine for Eve & all SourceHub bots:
  * - Zero Google SpeechRecognizer (uses bundled arm64-v8a sherpa-onnx streaming Zipformer via OfflineAsr)
- * - Real AudioRecord + AcousticEchoCanceler + EnergyVad instant barge-in
- * - Natural pause handling (700ms soft / 1200ms end-of-turn)
- * - Sentence-by-sentence streaming TTS with dynamic prosody & automatic language switching
+ * - Real AudioRecord + AcousticEchoCanceler + EnergyVad instant barge-in + live mic RMS amplitude metering
+ * - Per-bot voice, talking speed (0.75x-1.50x), and language selection
+ * - Live Mute toggle synced with LiveCallService foreground notification
  */
 public final class VoiceEngine {
 
@@ -30,6 +30,8 @@ public final class VoiceEngine {
         void onPartialTranscript(String partial);
         void onFinalTranscript(String finalText);
         void onBargeIn();
+        void onAmplitude(float rmsNormalized);
+        void onSpeakingChanged(boolean isSpeaking);
         void onError(String message);
     }
 
@@ -39,10 +41,16 @@ public final class VoiceEngine {
     private final EnergyVad vad = new EnergyVad();
     private final AtomicBoolean running = new AtomicBoolean(false);
     private final AtomicBoolean speaking = new AtomicBoolean(false);
+    private final AtomicBoolean muted = new AtomicBoolean(false);
     private TextToSpeech tts;
     private volatile boolean ttsReady = false;
     private volatile VoiceProsody.VoiceProfile voiceProfile = VoiceProsody.findVoice("Eve");
     private volatile String mode = "Assistant";
+    private volatile float speedMultiplier = 1.0f;
+    private volatile String languageTag = "en-US";
+    private volatile String neuralVoiceId = "";
+    private volatile NeuralVoiceLibrary neuralLibrary;
+    private final java.util.concurrent.ExecutorService ttsExec = java.util.concurrent.Executors.newSingleThreadExecutor();
     private Thread captureThread;
 
     public VoiceEngine(Context ctx, Listener listener) {
@@ -55,14 +63,35 @@ public final class VoiceEngine {
         tts = new TextToSpeech(ctx, status -> {
             ttsReady = (status == TextToSpeech.SUCCESS);
             if (ttsReady) {
-                tts.setLanguage(Locale.US);
+                try { tts.setLanguage(VoiceProsody.localeForTag(languageTag)); } catch (Throwable ignored) {}
                 tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
-                    @Override public void onStart(String utteranceId) { speaking.set(true); }
-                    @Override public void onDone(String utteranceId) { speaking.set(false); }
-                    @Override public void onError(String utteranceId) { speaking.set(false); }
+                    @Override public void onStart(String utteranceId) {
+                        speaking.set(true);
+                        if (listener != null) listener.onSpeakingChanged(true);
+                    }
+                    @Override public void onDone(String utteranceId) {
+                        speaking.set(false);
+                        if (listener != null) listener.onSpeakingChanged(false);
+                    }
+                    @Override public void onError(String utteranceId) {
+                        speaking.set(false);
+                        if (listener != null) listener.onSpeakingChanged(false);
+                    }
                 });
             }
         });
+    }
+
+    public void setNeuralLibrary(NeuralVoiceLibrary lib) {
+        this.neuralLibrary = lib;
+    }
+
+    public void applyBotSettings(BotVoiceSettings.BotConfig cfg) {
+        if (cfg == null) return;
+        setVoice(cfg.voiceName);
+        setSpeed(cfg.speed);
+        setLanguageTag(cfg.languageTag);
+        this.neuralVoiceId = cfg.neuralVoiceId == null ? "" : cfg.neuralVoiceId;
     }
 
     public void setVoice(String name) {
@@ -73,22 +102,66 @@ public final class VoiceEngine {
         if (mode != null && !mode.trim().isEmpty()) this.mode = mode.trim();
     }
 
+    public void setSpeed(float speed) {
+        this.speedMultiplier = BotVoiceSettings.clampSpeed(speed);
+    }
+
+    public void setLanguageTag(String tag) {
+        if (tag != null && !tag.trim().isEmpty()) {
+            this.languageTag = tag.trim();
+            if (ttsReady && tts != null) {
+                try { tts.setLanguage(VoiceProsody.localeForTag(this.languageTag)); } catch (Throwable ignored) {}
+            }
+        }
+    }
+
+    public void setMuted(boolean m) {
+        muted.set(m);
+        if (m && listener != null) {
+            listener.onAmplitude(0f);
+            listener.onState("Muted (Live Call Active)");
+        } else if (!m && running.get() && listener != null) {
+            listener.onState("Listening live");
+        }
+    }
+
+    public boolean isMuted() {
+        return muted.get();
+    }
+
     public boolean isRunning() {
         return running.get();
     }
 
+    public boolean isSpeaking() {
+        return speaking.get();
+    }
+
     public void stopSpeaking() {
         speaking.set(false);
+        if (listener != null) listener.onSpeakingChanged(false);
+        if (neuralLibrary != null) neuralLibrary.stopPlayback();
         if (tts != null) {
             try { tts.stop(); } catch (Throwable ignored) {}
         }
     }
 
     public void speakStreamingChunk(String text, boolean flushFirst) {
-        if (!ttsReady || tts == null || text == null || text.trim().isEmpty()) return;
-        Locale lang = VoiceProsody.detectLanguage(text);
+        if (text == null || text.trim().isEmpty()) return;
+        if (neuralLibrary != null && !neuralVoiceId.isEmpty() && neuralLibrary.isInstalled(neuralVoiceId)) {
+            if (flushFirst) neuralLibrary.stopPlayback();
+            final String chunk = text.trim();
+            final String packId = neuralVoiceId;
+            final float spd = speedMultiplier;
+            ttsExec.submit(() -> neuralLibrary.speakWithNeuralVoice(packId, chunk, spd,
+                    () -> { speaking.set(true); if (listener != null) listener.onSpeakingChanged(true); },
+                    () -> { speaking.set(false); if (listener != null) listener.onSpeakingChanged(false); }));
+            return;
+        }
+        if (!ttsReady || tts == null) return;
+        Locale lang = "en-US".equals(languageTag) ? VoiceProsody.detectLanguage(text) : VoiceProsody.localeForTag(languageTag);
         try { tts.setLanguage(lang); } catch (Throwable ignored) {}
-        float[] pr = VoiceProsody.modulateProsody(voiceProfile, mode, text);
+        float[] pr = VoiceProsody.modulateProsody(voiceProfile, mode, text, speedMultiplier);
         tts.setPitch(pr[0]);
         tts.setSpeechRate(pr[1]);
         Bundle params = new Bundle();
@@ -98,25 +171,40 @@ public final class VoiceEngine {
 
     public void startLiveCall() {
         if (running.getAndSet(true)) return;
+        muted.set(false);
         captureThread = new Thread(this::captureLoop, "SourceHub-LiveVoice");
         captureThread.start();
     }
 
     public void stopLiveCall() {
         running.set(false);
+        muted.set(false);
         stopSpeaking();
+        if (listener != null) listener.onAmplitude(0f);
+    }
+
+    public static float computeNormalizedRms(short[] frame, int len) {
+        if (frame == null || len <= 0) return 0f;
+        int n = Math.min(frame.length, len);
+        double sumSq = 0.0;
+        for (int i = 0; i < n; i++) {
+            double v = frame[i];
+            sumSq += v * v;
+        }
+        double rms = Math.sqrt(sumSq / n);
+        return VoiceMeterView.normalizeRms(rms, false);
     }
 
     private void captureLoop() {
         if (Build.VERSION.SDK_INT >= 23 && ctx.checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             running.set(false);
-            listener.onError("Microphone permission required for live voice.");
+            if (listener != null) listener.onError("Microphone permission required for live voice.");
             return;
         }
-        listener.onState("Loading offline Zipformer ASR...");
+        if (listener != null) listener.onState("Loading offline Zipformer ASR...");
         if (!OfflineAsr.load(ctx)) {
             running.set(false);
-            listener.onError("Offline ASR not ready: " + OfflineAsr.lastError());
+            if (listener != null) listener.onError("Offline ASR not ready: " + OfflineAsr.lastError());
             return;
         }
 
@@ -130,7 +218,7 @@ public final class VoiceEngine {
                     AsrPhrases.SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT, bufBytes);
             if (rec.getState() != AudioRecord.STATE_INITIALIZED) {
                 running.set(false);
-                listener.onError("AudioRecord initialization failed.");
+                if (listener != null) listener.onError("AudioRecord initialization failed.");
                 return;
             }
             if (AcousticEchoCanceler.isAvailable()) {
@@ -140,33 +228,43 @@ public final class VoiceEngine {
             rec.startRecording();
             asr.startUtterance();
             vad.reset();
-            listener.onState("Listening live (Zero-Tap • Offline Zipformer • AEC Barge-In)");
+            if (listener != null) listener.onState("Listening live");
 
             short[] frame = new short[1600]; // 100ms at 16kHz
             String lastPartial = "";
             while (running.get()) {
                 int read = rec.read(frame, 0, frame.length);
                 if (read <= 0) continue;
-                long now = System.currentTimeMillis();
 
+                if (muted.get()) {
+                    if (listener != null) listener.onAmplitude(0f);
+                    continue;
+                }
+
+                float rmsNorm = computeNormalizedRms(frame, read);
+                if (listener != null) listener.onAmplitude(rmsNorm);
+
+                long now = System.currentTimeMillis();
                 if (speaking.get() && vad.isBargeIn(frame, read)) {
                     stopSpeaking();
                     asr.startUtterance();
                     vad.reset();
-                    listener.onBargeIn();
-                    listener.onState("Barge-in detected — listening...");
+                    if (listener != null) {
+                        listener.onBargeIn();
+                        listener.onState("Barge-in — listening");
+                    }
                 }
 
                 EnergyVad.TurnState st = vad.feed(frame, read, now);
                 String partial = asr.acceptPcm(frame, read);
                 if (partial != null && !partial.equals(lastPartial)) {
                     lastPartial = partial;
-                    listener.onPartialTranscript(partial);
+                    if (listener != null) listener.onPartialTranscript(partial);
                 }
 
                 if (st == EnergyVad.TurnState.END_OF_TURN) {
                     String fin = asr.finishUtterance();
-                    if (!fin.isEmpty()) {
+                    if (!fin.isEmpty() && listener != null) {
                         listener.onFinalTranscript(fin);
                     }
                     lastPartial = "";
@@ -175,17 +273,22 @@ public final class VoiceEngine {
                 }
             }
         } catch (Throwable t) {
-            listener.onError("Voice loop error: " + t.getMessage());
+            if (listener != null) listener.onError("Voice loop error: " + t.getMessage());
         } finally {
             running.set(false);
             if (aec != null) { try { aec.release(); } catch (Throwable ignored) {} }
             if (rec != null) { try { rec.stop(); rec.release(); } catch (Throwable ignored) {} }
-            listener.onState("Voice standby");
+            if (listener != null) {
+                listener.onAmplitude(0f);
+                listener.onState("Voice standby");
+            }
         }
     }
 
     public void shutdown() {
         stopLiveCall();
+        ttsExec.shutdownNow();
+        if (neuralLibrary != null) neuralLibrary.release();
         if (tts != null) {
             try { tts.shutdown(); } catch (Throwable ignored) {}
         }

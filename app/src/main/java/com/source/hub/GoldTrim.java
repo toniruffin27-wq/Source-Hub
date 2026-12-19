@@ -11,12 +11,11 @@ import android.graphics.Shader;
 import android.graphics.drawable.GradientDrawable;
 
 /**
- * 4K-sharp metallic gold-trimmed GradientDrawable with Apple-style roundness and inner catch-light.
+ * Ultra-crisp 1dp metallic gold hairline GradientDrawable with Apple-grade executive roundness.
  */
 public class GoldTrim extends GradientDrawable {
     private static final float D = Resources.getSystem().getDisplayMetrics().density;
     private final Paint trim = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
-    private final Paint hi = new Paint(Paint.ANTI_ALIAS_FLAG | Paint.DITHER_FLAG);
     private final RectF r = new RectF();
     private float strokePx;
     private float radiusPx;
@@ -37,8 +36,6 @@ public class GoldTrim extends GradientDrawable {
 
     private void init() {
         trim.setStyle(Paint.Style.STROKE);
-        hi.setStyle(Paint.Style.STROKE);
-        hi.setColor(StyleTokens.HIGHLIGHT);
     }
 
     public GoldTrim exactCorners() {
@@ -55,9 +52,8 @@ public class GoldTrim extends GradientDrawable {
 
     @Override
     public void setStroke(int width, int color) {
-        float reqDp = width <= 0 ? 0 : (width <= 1 ? 0.5f : width / D);
-        strokePx = StyleTokens.trimDp(reqDp) * D;
-        if (width > 0 && width <= 1) strokePx = Math.max(1f, StyleTokens.HAIRLINE_DP * D);
+        float reqDp = width <= 0 ? 0 : Math.min(1.25f, Math.max(0.8f, width / D));
+        strokePx = width <= 0 ? 0 : StyleTokens.trimDp(reqDp) * D;
         strokeColor = color;
         shader = null;
         invalidateSelf();
@@ -85,25 +81,16 @@ public class GoldTrim extends GradientDrawable {
         } else {
             if (shader == null || shW != b.width() || shH != b.height()) {
                 shader = new LinearGradient(
-                        b.left, b.top, b.left + b.width() * 0.4f, b.bottom,
+                        b.left, b.top, b.left + b.width() * 0.45f, b.bottom,
                         StyleTokens.GOLD_STOPS, StyleTokens.GOLD_POSITIONS, Shader.TileMode.CLAMP);
                 shW = b.width();
                 shH = b.height();
             }
             trim.setShader(shader);
             trim.setColor(0xFFFFFFFF);
-            trim.setAlpha(Math.round(255 * (getAlpha() / 255f)));
+            trim.setAlpha(Math.round(210 * (getAlpha() / 255f)));
         }
         if (oval) c.drawOval(r, trim);
         else c.drawRoundRect(r, rad, rad, trim);
-
-        float hw = Math.max(1f, StyleTokens.HIGHLIGHT_DP * D);
-        if (strokePx >= 1.1f * D && !StyleTokens.isDanger(strokeColor)) {
-            hi.setStrokeWidth(hw);
-            r.inset(strokePx * 0.72f, strokePx * 0.72f);
-            float hrad = Math.max(0f, rad - strokePx * 0.72f);
-            if (oval) c.drawOval(r, hi);
-            else c.drawRoundRect(r, hrad, hrad, hi);
-        }
     }
 }

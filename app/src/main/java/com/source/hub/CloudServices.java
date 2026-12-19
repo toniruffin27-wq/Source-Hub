@@ -31,6 +31,7 @@ public final class CloudServices {
     public static final String KEY_VOICE_WS_URL = "cloud_voice_ws_url";
     public static final String KEY_TELEPHONY_URL = "cloud_telephony_url";
     public static final String KEY_EMAIL_WEBHOOK_URL = "cloud_email_webhook_url";
+    public static final String DEFAULT_CLOUDFLARE_BRIDGE_URL = "https://sourcehub-bridge.sourcehub-kate.workers.dev";
     public static final String KEY_PAGES_HOST_URL = "cloud_pages_host_url";
     public static final String KEY_OAUTH_FEED_URL = "cloud_oauth_feed_url";
 
@@ -53,8 +54,15 @@ public final class CloudServices {
     }
 
     public synchronized String getEndpointUrl(String key) {
-        JSONObject e = load().optJSONObject(key);
-        return e == null ? "" : e.optString("url", "");
+        JSONObject root = load();
+        if (root.has(key)) {
+            JSONObject e = root.optJSONObject(key);
+            return e == null ? "" : e.optString("url", "");
+        }
+        if (KEY_EMAIL_WEBHOOK_URL.equals(key)) {
+            return DEFAULT_CLOUDFLARE_BRIDGE_URL;
+        }
+        return "";
     }
 
     public synchronized Map<String, String> getHonestStatuses(boolean hasGitHubToken) {
@@ -212,4 +220,37 @@ public final class CloudServices {
             out.write(o.toString(2).getBytes(StandardCharsets.UTF_8));
         } catch (Exception ignored) {}
     }
+
+    public String checkBridgeHealth() {
+        String base = getEndpointUrl(KEY_EMAIL_WEBHOOK_URL);
+        if (base.isEmpty()) return "Cloudflare bridge URL not configured.";
+        String target = base.replaceAll("/+$", "") + "/health";
+        try {
+            HttpURLConnection conn = (HttpURLConnection) new URL(target).openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(5000);
+            conn.setReadTimeout(8000);
+            int code = conn.getResponseCode();
+            StringBuilder sb = new StringBuilder("HTTP ").append(code).append(" @ ").append(target).append(": ");
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(
+                    code >= 200 && code < 400 ? conn.getInputStream() : conn.getErrorStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+            }
+            conn.disconnect();
+            return sb.toString();
+        } catch (Exception e) {
+            return "Bridge health check failed (" + target + "): " + e.getMessage();
+        }
+    }
+
+    public String postWebhookEvent(String path, JSONObject payload, String bearer) {
+        String base = getEndpointUrl(KEY_EMAIL_WEBHOOK_URL);
+        if (base.isEmpty()) return "Cloudflare bridge URL not configured.";
+        String cleanPath = (path == null || path.trim().isEmpty()) ? "/webhook/sourcehub" : path.trim();
+        if (!cleanPath.startsWith("/")) cleanPath = "/" + cleanPath;
+        String target = base.replaceAll("/+$", "") + cleanPath;
+        return postJson(target, payload == null ? "{}" : payload.toString(), bearer);
+    }
+
 }

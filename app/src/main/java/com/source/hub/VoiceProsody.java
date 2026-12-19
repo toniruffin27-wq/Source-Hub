@@ -8,8 +8,8 @@ import java.util.Locale;
 import java.util.Map;
 
 /**
- * Dynamic Cadence, Prosody, Character Voice Catalog (Eve, Ara, Rex, Sal, Leo, Gork + 80-voice catalog presets),
- * 11 Conversational Modes, and Automatic Mid-Conversation Language Detection.
+ * Dynamic Cadence, Prosody, 6 Core Character Voices (Eve, Ara, Rex, Sal, Leo, Una),
+ * 11 Conversational Modes, Per-Bot Language Catalog, and Automatic Language Detection.
  */
 public final class VoiceProsody {
 
@@ -30,13 +30,30 @@ public final class VoiceProsody {
     }
 
     public static final List<VoiceProfile> CORE_VOICES = Collections.unmodifiableList(Arrays.asList(
-            new VoiceProfile("Eve", "Warm executive strategist, crisp cadence", 1.04f, 1.03f, ""),
-            new VoiceProfile("Ara", "Bright, expressive, dynamic pacing", 1.12f, 1.06f, ""),
+            new VoiceProfile("Eve", "Warm executive strategist, crisp cadence", 1.04f, 1.02f, ""),
+            new VoiceProfile("Ara", "Bright, expressive, dynamic pacing", 1.12f, 1.05f, ""),
             new VoiceProfile("Rex", "Steady baritone, calm authority", 0.88f, 0.98f, ""),
             new VoiceProfile("Sal", "Grounded, dry wit, candid", 0.94f, 1.01f, ""),
-            new VoiceProfile("Leo", "Focused technical lead, brisk", 0.96f, 1.08f, ""),
-            new VoiceProfile("Gork", "Playful, sharp, spontaneous", 1.01f, 1.10f, "")
+            new VoiceProfile("Leo", "Focused technical lead, brisk", 0.96f, 1.06f, ""),
+            new VoiceProfile("Una", "Clear, luminous, poised cadence", 1.06f, 1.00f, "")
     ));
+
+    public static final Map<String, String> SUPPORTED_LANGUAGES;
+    static {
+        Map<String, String> langs = new LinkedHashMap<>();
+        langs.put("en-US", "English (US)");
+        langs.put("en-GB", "English (UK)");
+        langs.put("es-ES", "Spanish");
+        langs.put("fr-FR", "French");
+        langs.put("de-DE", "German");
+        langs.put("pt-BR", "Portuguese");
+        langs.put("it-IT", "Italian");
+        langs.put("ja-JP", "Japanese");
+        langs.put("ko-KR", "Korean");
+        langs.put("ar-SA", "Arabic");
+        langs.put("hi-IN", "Hindi");
+        SUPPORTED_LANGUAGES = Collections.unmodifiableMap(langs);
+    }
 
     public static final Map<String, String> MODES;
     static {
@@ -64,9 +81,25 @@ public final class VoiceProsody {
         return CORE_VOICES.get(0);
     }
 
+    public static Locale localeForTag(String tag) {
+        if (tag == null || tag.trim().isEmpty()) return Locale.US;
+        Locale loc = Locale.forLanguageTag(tag.trim());
+        return (loc == null || loc.getLanguage().isEmpty()) ? Locale.US : loc;
+    }
+
+    public static String languageNameForTag(String tag) {
+        if (tag == null || tag.trim().isEmpty()) return "English (US)";
+        String found = SUPPORTED_LANGUAGES.get(tag.trim());
+        return found != null ? found : "English (US)";
+    }
+
     public static float[] modulateProsody(VoiceProfile base, String mode, String text) {
+        return modulateProsody(base, mode, text, 1.0f);
+    }
+
+    public static float[] modulateProsody(VoiceProfile base, String mode, String text, float userSpeedMultiplier) {
         float pitch = base.pitch;
-        float rate = base.rate;
+        float rate = base.rate * BotVoiceSettings.clampSpeed(userSpeedMultiplier);
         if ("Meditation".equalsIgnoreCase(mode)) {
             rate *= 0.84f;
             pitch *= 0.96f;
@@ -84,7 +117,7 @@ public final class VoiceProsody {
                 rate *= 1.03f;
             }
         }
-        return new float[]{clamp(pitch, 0.7f, 1.4f), clamp(rate, 0.75f, 1.35f)};
+        return new float[]{clamp(pitch, 0.7f, 1.4f), clamp(rate, 0.65f, 1.65f)};
     }
 
     public static Locale detectLanguage(String text) {

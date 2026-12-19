@@ -15,9 +15,15 @@ import android.widget.LinearLayout;
 import android.widget.TextView;
 
 /**
- * High-DPI Apple-roundness + 4K metallic gold UI factory for SourceHub's multi-page native UI.
+ * Apple-grade Executive UI Factory for SourceHub v2.1.0:
+ * - Zero blue; v7 velvety matte gold-to-peach palette + 1dp hairline metallic gold borders
+ * - Refined sans-serif-medium / sans-serif typography with crisp letter spacing
+ * - Subtle matte translucent panels letting the static engraved sacred geometry watermark breathe softly
  */
 public final class LuxeUi {
+    private static final Typeface SANS_MEDIUM = Typeface.create("sans-serif-medium", Typeface.NORMAL);
+    private static final Typeface SANS_REGULAR = Typeface.create("sans-serif", Typeface.NORMAL);
+
     private LuxeUi() {}
 
     public static int dp(Context c, float dp) {
@@ -25,43 +31,97 @@ public final class LuxeUi {
                 TypedValue.COMPLEX_UNIT_DIP, dp, c.getResources().getDisplayMetrics()));
     }
 
+    public static int translucentSurface(Theme t, int alphaDay, int alphaNight) {
+        return t.night
+                ? Color.argb(alphaNight, 36, 27, 20)
+                : Color.argb(alphaDay, 250, 245, 235);
+    }
+
     public static GoldTrim cardBg(Context c, Theme t) {
         GoldTrim g = new GoldTrim();
-        g.setColor(t.cardBg);
+        g.setColor(translucentSurface(t, 224, 218));
         g.setCornerRadius(dp(c, StyleTokens.RADIUS_CARD_DP));
-        g.setStroke(dp(c, StyleTokens.TRIM_DP), t.accentGold);
+        g.setStroke(dp(c, StyleTokens.HAIRLINE_DP), t.accentGold);
+        return g;
+    }
+
+    public static GoldTrim topBarBg(Context c, Theme t) {
+        GoldTrim g = new GoldTrim();
+        g.exactCorners();
+        g.setColor(translucentSurface(t, 236, 232));
+        g.setCornerRadius(dp(c, 22f));
+        g.setStroke(dp(c, StyleTokens.HAIRLINE_DP), t.accentGold);
+        return g;
+    }
+
+    public static GoldTrim composerBg(Context c, Theme t) {
+        GoldTrim g = new GoldTrim();
+        g.exactCorners();
+        g.setColor(translucentSurface(t, 242, 236));
+        g.setCornerRadius(dp(c, 28f));
+        g.setStroke(dp(c, StyleTokens.HAIRLINE_DP), t.accentGold);
+        return g;
+    }
+
+    public static GoldTrim userBubbleBg(Context c, Theme t) {
+        GoldTrim g = new GoldTrim(GradientDrawable.Orientation.TL_BR,
+                new int[]{t.userBubbleA, t.userBubbleB});
+        g.exactCorners();
+        g.setCornerRadius(dp(c, StyleTokens.RADIUS_BUBBLE_DP));
+        g.setStroke(dp(c, StyleTokens.HAIRLINE_DP), t.goldHighlight);
+        return g;
+    }
+
+    public static GoldTrim assistantBubbleBg(Context c, Theme t) {
+        GoldTrim g = new GoldTrim();
+        g.exactCorners();
+        g.setColor(translucentSurface(t, 232, 224));
+        g.setCornerRadius(dp(c, StyleTokens.RADIUS_BUBBLE_DP));
+        g.setStroke(dp(c, StyleTokens.HAIRLINE_DP), t.accentGold);
         return g;
     }
 
     public static GoldTrim pillBg(Context c, Theme t, boolean active) {
         GoldTrim g = new GoldTrim();
-        g.setColor(active ? t.pillActiveBg : t.pillBg);
+        g.exactCorners();
+        g.setColor(active ? t.pillActiveBg : translucentSurface(t, 215, 210));
         g.setCornerRadius(dp(c, StyleTokens.RADIUS_BUTTON_DP));
-        g.setStroke(dp(c, StyleTokens.TRIM_DP), t.accentGold);
+        g.setStroke(dp(c, StyleTokens.HAIRLINE_DP), t.accentGold);
+        return g;
+    }
+
+    public static GoldTrim circleBg(Context c, Theme t, int fillColor, int strokeColor) {
+        GoldTrim g = new GoldTrim();
+        g.setShape(GradientDrawable.OVAL);
+        g.setColor(fillColor);
+        g.setStroke(dp(c, StyleTokens.HAIRLINE_DP), strokeColor);
         return g;
     }
 
     public static GoldTrim primaryButtonBg(Context c, Theme t) {
         GoldTrim g = new GoldTrim(GradientDrawable.Orientation.TL_BR,
                 new int[]{t.userBubbleA, t.userBubbleB});
+        g.exactCorners();
         g.setCornerRadius(dp(c, StyleTokens.RADIUS_BUTTON_DP));
-        g.setStroke(dp(c, StyleTokens.TRIM_DP), t.accentGold);
+        g.setStroke(dp(c, StyleTokens.HAIRLINE_DP), t.goldHighlight);
         return g;
     }
 
     public static GoldTrim dangerButtonBg(Context c, Theme t) {
         GoldTrim g = new GoldTrim();
-        g.setColor(t.dangerBg);
+        g.exactCorners();
+        g.setColor(t.night ? Color.parseColor("#5C2318") : Color.parseColor("#B53D2A"));
         g.setCornerRadius(dp(c, StyleTokens.RADIUS_BUTTON_DP));
-        g.setStroke(dp(c, StyleTokens.TRIM_DP), t.dangerStroke);
+        g.setStroke(dp(c, StyleTokens.HAIRLINE_DP), t.dangerStroke);
         return g;
     }
 
     public static GoldTrim inputBg(Context c, Theme t) {
         GoldTrim g = new GoldTrim();
-        g.setColor(t.fieldBg);
-        g.setCornerRadius(dp(c, 16f));
-        g.setStroke(dp(c, 1.25f), t.fieldStroke);
+        g.exactCorners();
+        g.setColor(translucentSurface(t, 240, 228));
+        g.setCornerRadius(dp(c, 14f));
+        g.setStroke(dp(c, StyleTokens.HAIRLINE_DP), t.fieldStroke);
         return g;
     }
 
@@ -69,8 +129,9 @@ public final class LuxeUi {
         LinearLayout box = new LinearLayout(c);
         box.setOrientation(LinearLayout.VERTICAL);
         box.setBackground(cardBg(c, t));
-        int p = dp(c, 16);
+        int p = dp(c, 18);
         box.setPadding(p, p, p, p);
+        box.setElevation(dp(c, 2));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         lp.bottomMargin = dp(c, 12);
@@ -82,9 +143,10 @@ public final class LuxeUi {
         TextView tv = new TextView(c);
         tv.setText(text);
         tv.setTextColor(t.textPrimary);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-        tv.setTypeface(Typeface.SERIF, Typeface.BOLD);
-        tv.setPadding(0, 0, 0, dp(c, 6));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18.5f);
+        tv.setTypeface(SANS_MEDIUM);
+        tv.setLetterSpacing(-0.01f);
+        tv.setPadding(0, 0, 0, dp(c, 8));
         return tv;
     }
 
@@ -92,9 +154,9 @@ public final class LuxeUi {
         TextView tv = new TextView(c);
         tv.setText(text);
         tv.setTextColor(t.textPrimary);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        tv.setTypeface(Typeface.SERIF, Typeface.BOLD);
-        tv.setPadding(0, dp(c, 4), 0, dp(c, 4));
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        tv.setTypeface(SANS_MEDIUM);
+        tv.setPadding(0, dp(c, 6), 0, dp(c, 4));
         return tv;
     }
 
@@ -102,8 +164,9 @@ public final class LuxeUi {
         TextView tv = new TextView(c);
         tv.setText(text);
         tv.setTextColor(t.textSecondary);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        tv.setLineSpacing(dp(c, 2), 1.05f);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
+        tv.setTypeface(SANS_REGULAR);
+        tv.setLineSpacing(dp(c, 2.5f), 1.08f);
         return tv;
     }
 
@@ -111,15 +174,15 @@ public final class LuxeUi {
         TextView tv = new TextView(c);
         tv.setText("●  " + text);
         tv.setTextColor(dotColor);
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        tv.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        tv.setTypeface(SANS_MEDIUM);
         GoldTrim g = new GoldTrim();
         g.exactCorners();
-        g.setColor(t.pillBg);
+        g.setColor(translucentSurface(t, 224, 214));
         g.setCornerRadius(dp(c, 999));
-        g.setStroke(dp(c, 1.0f), t.accentGold);
+        g.setStroke(dp(c, StyleTokens.HAIRLINE_DP), t.accentGold);
         tv.setBackground(g);
-        tv.setPadding(dp(c, 12), dp(c, 5), dp(c, 12), dp(c, 5));
+        tv.setPadding(dp(c, 11), dp(c, 4), dp(c, 11), dp(c, 4));
         return tv;
     }
 
@@ -128,11 +191,12 @@ public final class LuxeUi {
         b.setText(label);
         b.setAllCaps(false);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
-        b.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
+        b.setTypeface(SANS_MEDIUM);
         b.setTextColor(primary ? t.textOnAccent : t.textPrimary);
         b.setBackground(primary ? primaryButtonBg(c, t) : pillBg(c, t, false));
-        b.setPadding(dp(c, 16), dp(c, 10), dp(c, 16), dp(c, 10));
-        b.setMinimumHeight(dp(c, 42));
+        b.setPadding(dp(c, 14), dp(c, 9), dp(c, 14), dp(c, 9));
+        b.setMinimumHeight(dp(c, 40));
+        b.setStateListAnimator(null);
         b.setSingleLine(true);
         b.setEllipsize(TextUtils.TruncateAt.END);
         b.setOnClickListener(onClick);
@@ -144,21 +208,37 @@ public final class LuxeUi {
         b.setText(label);
         b.setAllCaps(false);
         b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
-        b.setTypeface(Typeface.SANS_SERIF, Typeface.BOLD);
-        b.setTextColor(t.dangerText);
+        b.setTypeface(SANS_MEDIUM);
+        b.setTextColor(Color.WHITE);
         b.setBackground(dangerButtonBg(c, t));
         b.setPadding(dp(c, 14), dp(c, 9), dp(c, 14), dp(c, 9));
         b.setMinimumHeight(dp(c, 40));
+        b.setStateListAnimator(null);
         b.setOnClickListener(onClick);
         return b;
+    }
+
+    public static TextView iconCircleButton(Context c, Theme t, String symbol, int sizeDp, int fillColor, int textColor, int strokeColor, View.OnClickListener onClick) {
+        TextView btn = new TextView(c);
+        btn.setText(symbol);
+        btn.setTextColor(textColor);
+        btn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16f);
+        btn.setTypeface(SANS_MEDIUM);
+        btn.setGravity(Gravity.CENTER);
+        btn.setBackground(circleBg(c, t, fillColor, strokeColor));
+        int sz = dp(c, sizeDp);
+        btn.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
+        btn.setOnClickListener(onClick);
+        return btn;
     }
 
     public static EditText field(Context c, Theme t, String hint) {
         EditText et = new EditText(c);
         et.setHint(hint);
-        et.setHintTextColor(Color.argb(150, Color.red(t.textSecondary), Color.green(t.textSecondary), Color.blue(t.textSecondary)));
+        et.setHintTextColor(Color.argb(145, Color.red(t.textSecondary), Color.green(t.textSecondary), Color.blue(t.textSecondary)));
         et.setTextColor(t.textPrimary);
-        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        et.setTypeface(SANS_REGULAR);
         et.setBackground(inputBg(c, t));
         et.setPadding(dp(c, 14), dp(c, 11), dp(c, 14), dp(c, 11));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(

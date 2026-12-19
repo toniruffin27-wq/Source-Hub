@@ -1,0 +1,961 @@
+package com.source.hub;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.io.BufferedReader;
+import java.io.InputStreamReader;
+import java.io.OutputStream;
+import java.net.HttpURLConnection;
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Locale;
+import java.util.Set;
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
+
+/**
+ * Live Real-Time Conversational Reasoning Engine:
+ * - Streaming multi-turn conversational reasoning with sliding window + MemoryStore + Ecosystem state injection
+ * - Sentence-level streaming TTS chunking + instant barge-in HTTP/TTS cancellation
+ * - Multi-step ReAct / tool-calling loop wired into SourceHub's Executive Manager stack
+ * - Multi-provider backend with seamless fallback:
+ *     1. Cloud Frontier LLM (OpenRouter / OpenAI / Anthropic / Gemini) via streaming SSE
+ *     2. Local Termux Ollama (/api/chat streaming NDJSON + /api/tags auto-discovery)
+ *     3. On-Device Structured Fallback Reasoner (ExecutiveJudgmentEngine + Memory + AgentEngine)
+ * - Exact warm, direct, clear conversational writing style + per-bot language support
+ * - Multimodal attachments (inline text/code, base64 images for vision models, video/file metadata)
+ * - Inline rich content link & image extraction + public image fetch fallback for "picture of ..." asks
+ */
+public final class LiveReasoningEngine {
+
+    public enum ProviderMode {
+        AUTO,
+        CLOUD_FRONTIER,
+        LOCAL_OLLAMA,
+        ON_DEVICE
+    }
+
+    public enum CloudProvider {
+        OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "anthropic/claude-sonnet-4"),
+        OPENAI("OpenAI", "https://api.openai.com/v1/chat/completions", "gpt-4o"),
+        ANTHROPIC("Anthropic", "https://api.anthropic.com/v1/messages", "claude-sonnet-4-20250514"),
+        GEMINI("Gemini", "https://generativelanguage.googleapis.com/v1beta/models/", "gemini-2.5-flash");
+
+        public final String displayName;
+        public final String defaultEndpoint;
+        public final String defaultModel;
+
+        CloudProvider(String displayName, String defaultEndpoint, String defaultModel) {
+            this.displayName = displayName;
+            this.defaultEndpoint = defaultEndpoint;
+            this.defaultModel = defaultModel;
+        }
+    }
+
+    public static final class Config {
+        public final ProviderMode mode;
+        public final CloudProvider cloudProvider;
+        public final String cloudApiKey;
+        public final String customModelOverride;
+        public final String customOpenAiBaseUrl;
+        public final String ollamaBaseUrl;
+        public final String preferredOllamaModel;
+        public final String botName;
+        public final String voiceMode;
+        public final String languageTag;
+
+        public Config(ProviderMode mode,
+                      CloudProvider cloudProvider,
+                      String cloudApiKey,
+                      String customModelOverride,
+                      String customOpenAiBaseUrl,
+                      String ollamaBaseUrl,
+                      String preferredOllamaModel,
+                      String botName,
+                      String voiceMode,
+                      String languageTag) {
+            this.mode = mode == null ? ProviderMode.AUTO : mode;
+            this.cloudProvider = cloudProvider == null ? CloudProvider.OPENROUTER : cloudProvider;
+            this.cloudApiKey = cloudApiKey == null ? "" : cloudApiKey.trim();
+            this.customModelOverride = customModelOverride == null ? "" : customModelOverride.trim();
+            this.customOpenAiBaseUrl = customOpenAiBaseUrl == null ? "" : customOpenAiBaseUrl.trim();
+            this.ollamaBaseUrl = (ollamaBaseUrl == null || ollamaBaseUrl.trim().isEmpty())
+                    ? OllamaClient.DEFAULT_BASE_URL : ollamaBaseUrl.trim().replaceAll("/+$", "");
+            this.preferredOllamaModel = preferredOllamaModel == null ? "" : preferredOllamaModel.trim();
+            this.botName = (botName == null || botName.trim().isEmpty()) ? "Eve" : botName.trim();
+            this.voiceMode = (voiceMode == null || voiceMode.trim().isEmpty()) ? "Assistant" : voiceMode.trim();
+            this.languageTag = (languageTag == null || languageTag.trim().isEmpty()) ? "en-US" : languageTag.trim();
+        }
+
+        public String effectiveCloudModel() {
+            return customModelOverride.isEmpty() ? cloudProvider.defaultModel : customModelOverride;
+        }
+
+        public boolean hasCloudKey() {
+            return !cloudApiKey.isEmpty();
+        }
+    }
+
+    public static final class ChatAttachment {
+        public final String name;
+        public final String mimeType;
+        public final String localUriOrPath;
+        public final String inlineTextContent;
+        public final String base64Image;
+        public final long sizeBytes;
+
+        public ChatAttachment(String name, String mimeType, String localUriOrPath,
+                              String inlineTextContent, String base64Image, long sizeBytes) {
+            this.name = name == null ? "attachment" : name;
+            this.mimeType = mimeType == null ? "application/octet-stream" : mimeType;
+            this.localUriOrPath = localUriOrPath == null ? "" : localUriOrPath;
+            this.inlineTextContent = inlineTextContent == null ? "" : inlineTextContent;
+            this.base64Image = base64Image == null ? "" : base64Image;
+            this.sizeBytes = sizeBytes;
+        }
+
+        public boolean isImage() {
+            return mimeType.toLowerCase(Locale.US).startsWith("image/");
+        }
+
+        public boolean isVideo() {
+            return mimeType.toLowerCase(Locale.US).startsWith("video/");
+        }
+    }
+
+    public static final class Turn {
+        public final String role;
+        public final String content;
+
+        public Turn(String role, String content) {
+            this.role = role;
+            this.content = content;
+        }
+    }
+
+    public interface ReasoningCallback {
+        void onProviderSelected(String providerLabel, String modelLabel);
+        void onToken(String token);
+        void onSentence(String sentence);
+        void onToolStep(String toolName, String observation);
+    }
+
+    public interface ToolExecutor {
+        String executeTool(String toolName, JSONObject args);
+    }
+
+    public interface Transport {
+        String streamCloud(Config cfg, String systemPrompt, List<Turn> history, String userPrompt,
+                           List<ChatAttachment> attachments, AtomicBoolean cancelled,
+                           SentenceChunker chunker, ReasoningCallback cb) throws Exception;
+
+        List<String> discoverOllamaModels(String ollamaBaseUrl);
+
+        String streamOllama(String ollamaBaseUrl, String model, String systemPrompt, List<Turn> history,
+                            String userPrompt, AtomicBoolean cancelled,
+                            SentenceChunker chunker, ReasoningCallback cb) throws Exception;
+    }
+
+    public static final class ReasoningResult {
+        public final String finalReply;
+        public final String providerUsed;
+        public final String modelUsed;
+        public final List<String> toolObservations;
+        public final ExecutiveJudgmentEngine.Analysis judgment;
+        public final String reasoningTrace;
+        public final List<String> extractedLinks;
+        public final String inlineImageUrl;
+        public final boolean cancelled;
+
+        public ReasoningResult(String finalReply,
+                               String providerUsed,
+                               String modelUsed,
+                               List<String> toolObservations,
+                               ExecutiveJudgmentEngine.Analysis judgment,
+                               String reasoningTrace,
+                               List<String> extractedLinks,
+                               String inlineImageUrl,
+                               boolean cancelled) {
+            this.finalReply = finalReply == null ? "" : finalReply;
+            this.providerUsed = providerUsed == null ? "ON_DEVICE_FALLBACK" : providerUsed;
+            this.modelUsed = modelUsed == null ? "sourcehub-local" : modelUsed;
+            this.toolObservations = Collections.unmodifiableList(toolObservations);
+            this.judgment = judgment;
+            this.reasoningTrace = reasoningTrace == null ? "" : reasoningTrace;
+            this.extractedLinks = Collections.unmodifiableList(extractedLinks);
+            this.inlineImageUrl = inlineImageUrl == null ? "" : inlineImageUrl;
+            this.cancelled = cancelled;
+        }
+    }
+
+    public static final class SentenceChunker {
+        private final StringBuilder buf = new StringBuilder();
+        private final List<String> emitted = new ArrayList<>();
+
+        public List<String> feed(String token) {
+            List<String> ready = new ArrayList<>();
+            if (token == null || token.isEmpty()) return ready;
+            buf.append(token);
+            String s = buf.toString();
+            int splitIdx = findSplitPoint(s);
+            while (splitIdx > 0) {
+                String chunk = s.substring(0, splitIdx).trim();
+                if (!chunk.isEmpty()) {
+                    ready.add(chunk);
+                    emitted.add(chunk);
+                }
+                s = s.substring(splitIdx);
+                splitIdx = findSplitPoint(s);
+            }
+            buf.setLength(0);
+            buf.append(s);
+            return ready;
+        }
+
+        public String flush() {
+            String rem = buf.toString().trim();
+            buf.setLength(0);
+            if (!rem.isEmpty()) emitted.add(rem);
+            return rem;
+        }
+
+        public List<String> getEmitted() {
+            return Collections.unmodifiableList(emitted);
+        }
+
+        private static int findSplitPoint(String s) {
+            if (s.length() < 16) return -1;
+            for (int i = 14; i < s.length(); i++) {
+                char c = s.charAt(i);
+                if (c == '\n') return i + 1;
+                if (c == '.' || c == '!' || c == '?') {
+                    boolean atEnd = (i == s.length() - 1);
+                    boolean nextSpace = !atEnd && Character.isWhitespace(s.charAt(i + 1));
+                    if (atEnd || nextSpace) {
+                        if (c == '.' && i >= 1 && Character.isDigit(s.charAt(i - 1)) && !atEnd && Character.isDigit(s.charAt(i + 1))) {
+                            continue;
+                        }
+                        return i + 1;
+                    }
+                }
+            }
+            return -1;
+        }
+    }
+
+    private static final int MAX_HISTORY_TURNS = 16;
+    private static final int MAX_REACT_STEPS = 4;
+    private static final Pattern URL_PATTERN = Pattern.compile("(https?://[^\\s)\\]<>\"']+)");
+    private static final Pattern IMAGE_URL_PATTERN = Pattern.compile("(https?://[^\\s)\\]<>\"']+\\.(?:png|jpg|jpeg|webp|gif)(?:\\?[^\\s)\\]<>\"']*)?)", Pattern.CASE_INSENSITIVE);
+
+    private final ExecutiveJudgmentEngine judgmentEngine;
+    private final MemoryStore memoryStore;
+    private final CrossBotThreadStore threadStore;
+    private final Transport transport;
+    private final List<Turn> history = new ArrayList<>();
+    private final AtomicBoolean cancelled = new AtomicBoolean(false);
+    private final AtomicReference<HttpURLConnection> activeConnection = new AtomicReference<>(null);
+
+    public LiveReasoningEngine(ExecutiveJudgmentEngine judgmentEngine,
+                               MemoryStore memoryStore,
+                               CrossBotThreadStore threadStore) {
+        this(judgmentEngine, memoryStore, threadStore, null);
+    }
+
+    public LiveReasoningEngine(ExecutiveJudgmentEngine judgmentEngine,
+                               MemoryStore memoryStore,
+                               CrossBotThreadStore threadStore,
+                               Transport customTransport) {
+        this.judgmentEngine = judgmentEngine;
+        this.memoryStore = memoryStore;
+        this.threadStore = threadStore;
+        this.transport = customTransport != null ? customTransport : new HttpTransport(activeConnection);
+    }
+
+    public void cancelActiveStream() {
+        cancelled.set(true);
+        HttpURLConnection conn = activeConnection.getAndSet(null);
+        if (conn != null) {
+            try { conn.disconnect(); } catch (Throwable ignored) {}
+        }
+    }
+
+    public boolean isCancelled() {
+        return cancelled.get();
+    }
+
+    public synchronized List<Turn> getHistorySnapshot() {
+        return new ArrayList<>(history);
+    }
+
+    public synchronized void clearHistory() {
+        history.clear();
+    }
+
+    public ReasoningResult reasonAndRespond(String userInput,
+                                            boolean fromVoice,
+                                            Config cfg,
+                                            ExecutiveJudgmentEngine.ContextSnapshot ctxSnap,
+                                            List<ChatAttachment> attachments,
+                                            ToolExecutor toolExecutor,
+                                            ReasoningCallback callback) {
+        cancelled.set(false);
+        String cleanInput = userInput == null ? "" : userInput.trim();
+        List<ChatAttachment> safeAttachments = attachments == null ? Collections.emptyList() : attachments;
+        StringBuilder trace = new StringBuilder();
+        List<String> toolObservations = new ArrayList<>();
+
+        ExecutiveJudgmentEngine.Analysis analysis = judgmentEngine.analyze(cleanInput, fromVoice, ctxSnap);
+        trace.append(analysis.toTraceString());
+
+        if (analysis.posture == ExecutiveJudgmentEngine.ActionPosture.BLOCK) {
+            emitWholeReply(analysis.summary, callback);
+            return new ReasoningResult(analysis.summary, "JUDGMENT_POLICY", "executive-judgment",
+                    toolObservations, analysis, trace.toString(),
+                    extractLinks(analysis.summary), "", false);
+        }
+
+        if (analysis.posture == ExecutiveJudgmentEngine.ActionPosture.CONFIRM_SPOKEN_ONCE) {
+            emitWholeReply(analysis.spokenConfirmationPrompt, callback);
+            return new ReasoningResult(analysis.spokenConfirmationPrompt, "JUDGMENT_CONFIRM", "executive-judgment",
+                    toolObservations, analysis, trace.toString(),
+                    Collections.emptyList(), "", false);
+        }
+
+        String inlineImageUrl = "";
+        String imageQuery = extractImageQuery(cleanInput);
+        if (!imageQuery.isEmpty() && toolExecutor != null) {
+            try {
+                String imgResult = toolExecutor.executeTool("generate_image", new JSONObject().put("query", imageQuery));
+                if (imgResult != null && (imgResult.startsWith("http://") || imgResult.startsWith("https://"))) {
+                    inlineImageUrl = imgResult.trim();
+                    toolObservations.add("generate_image(" + imageQuery + ") -> " + inlineImageUrl);
+                    trace.append("\nInline Image: ").append(inlineImageUrl);
+                    if (callback != null) callback.onToolStep("generate_image", inlineImageUrl);
+                }
+            } catch (Exception ignored) {}
+        }
+
+        String enrichedUserPrompt = buildEnrichedUserPrompt(cleanInput, safeAttachments, analysis, inlineImageUrl);
+        String systemPrompt = buildSystemPrompt(cfg, analysis);
+
+        String providerUsed = "ON_DEVICE_FALLBACK";
+        String modelUsed = "sourcehub-local";
+        String finalReply = "";
+        String workingPrompt = enrichedUserPrompt;
+
+        for (int step = 0; step < MAX_REACT_STEPS; step++) {
+            if (cancelled.get()) break;
+
+            BackendAttempt attempt = invokeBackendsWithFallback(cfg, systemPrompt, workingPrompt, safeAttachments, callback);
+            providerUsed = attempt.provider;
+            modelUsed = attempt.model;
+            finalReply = attempt.reply;
+
+            if (cancelled.get()) break;
+
+            JSONObject toolCall = extractToolCallJson(finalReply);
+            if (toolCall != null && toolExecutor != null && step < MAX_REACT_STEPS - 1) {
+                String toolName = toolCall.optString("tool", "").trim();
+                JSONObject args = toolCall.optJSONObject("args");
+                if (args == null) args = new JSONObject();
+                if (!toolName.isEmpty()) {
+                    String obs = toolExecutor.executeTool(toolName, args);
+                    if (obs == null) obs = "Tool returned no output.";
+                    toolObservations.add(toolName + " -> " + obs);
+                    trace.append("\nReAct Step ").append(step + 1).append(" [").append(toolName).append("]: ").append(obs);
+                    if (callback != null) callback.onToolStep(toolName, obs);
+                    workingPrompt = enrichedUserPrompt
+                            + "\n\nTool executed: " + toolName
+                            + "\nTool observation: " + obs
+                            + "\nNow give Kate your final, warm, direct conversational reply based on this real observation.";
+                    continue;
+                }
+            }
+            break;
+        }
+
+        if (!cancelled.get() && (finalReply == null || finalReply.trim().isEmpty())) {
+            providerUsed = "ON_DEVICE_FALLBACK";
+            modelUsed = "sourcehub-executive-local";
+            finalReply = buildOnDeviceFallbackReply(cleanInput, analysis, safeAttachments, toolExecutor, toolObservations, inlineImageUrl, cfg);
+            emitWholeReply(finalReply, callback);
+        }
+
+        finalReply = sanitizeConversationalReply(finalReply);
+
+        if (inlineImageUrl.isEmpty()) {
+            Matcher im = IMAGE_URL_PATTERN.matcher(finalReply);
+            if (im.find()) inlineImageUrl = im.group(1);
+        }
+
+        if (!cancelled.get() && !cleanInput.isEmpty() && !finalReply.isEmpty()) {
+            synchronized (this) {
+                history.add(new Turn("user", cleanInput));
+                history.add(new Turn("assistant", finalReply));
+                while (history.size() > MAX_HISTORY_TURNS * 2) {
+                    history.remove(0);
+                }
+            }
+        }
+
+        trace.append("\nBackend: ").append(providerUsed).append(" (").append(modelUsed).append(")");
+        return new ReasoningResult(finalReply, providerUsed, modelUsed, toolObservations, analysis,
+                trace.toString(), extractLinks(finalReply), inlineImageUrl, cancelled.get());
+    }
+
+    private static final class BackendAttempt {
+        final String provider;
+        final String model;
+        final String reply;
+
+        BackendAttempt(String provider, String model, String reply) {
+            this.provider = provider;
+            this.model = model;
+            this.reply = reply == null ? "" : reply;
+        }
+    }
+
+    private BackendAttempt invokeBackendsWithFallback(Config cfg,
+                                                      String systemPrompt,
+                                                      String userPrompt,
+                                                      List<ChatAttachment> attachments,
+                                                      ReasoningCallback callback) {
+        List<Turn> histSnapshot = getHistorySnapshot();
+
+        boolean tryCloud = (cfg.mode == ProviderMode.AUTO || cfg.mode == ProviderMode.CLOUD_FRONTIER) && cfg.hasCloudKey();
+        if (tryCloud && !cancelled.get()) {
+            String providerTag = "CLOUD_" + cfg.cloudProvider.name();
+            String model = cfg.effectiveCloudModel();
+            if (callback != null) callback.onProviderSelected(cfg.cloudProvider.displayName, model);
+            try {
+                SentenceChunker chunker = new SentenceChunker();
+                String out = transport.streamCloud(cfg, systemPrompt, histSnapshot, userPrompt, attachments, cancelled, chunker, callback);
+                if (!out.trim().isEmpty()) {
+                    return new BackendAttempt(providerTag, model, out.trim());
+                }
+            } catch (Exception ignored) {}
+        }
+
+        boolean tryOllama = (cfg.mode == ProviderMode.AUTO || cfg.mode == ProviderMode.LOCAL_OLLAMA);
+        if (tryOllama && !cancelled.get()) {
+            try {
+                List<String> models = transport.discoverOllamaModels(cfg.ollamaBaseUrl);
+                String chosen = pickStrongestLocalModel(models, cfg.preferredOllamaModel);
+                if (callback != null) callback.onProviderSelected("Local Ollama", chosen);
+                SentenceChunker chunker = new SentenceChunker();
+                String out = transport.streamOllama(cfg.ollamaBaseUrl, chosen, systemPrompt, histSnapshot, userPrompt, cancelled, chunker, callback);
+                if (!out.trim().isEmpty()) {
+                    return new BackendAttempt("LOCAL_OLLAMA", chosen, out.trim());
+                }
+            } catch (Exception ignored) {}
+        }
+
+        return new BackendAttempt("ON_DEVICE_FALLBACK", "sourcehub-executive-local", "");
+    }
+
+    public static String pickStrongestLocalModel(List<String> available, String preferred) {
+        if (preferred != null && !preferred.trim().isEmpty()) {
+            if (available == null || available.isEmpty() || available.contains(preferred.trim())) {
+                return preferred.trim();
+            }
+        }
+        if (available != null && !available.isEmpty()) {
+            String[] priority = {"deepseek-r1", "qwen2.5", "llama3.3", "llama3.2", "llama3.1", "llama3", "mistral", "gemma"};
+            for (String p : priority) {
+                for (String m : available) {
+                    if (m.toLowerCase(Locale.US).contains(p)) return m;
+                }
+            }
+            return available.get(0);
+        }
+        return "llama3.2";
+    }
+
+    public String buildSystemPrompt(Config cfg, ExecutiveJudgmentEngine.Analysis analysis) {
+        String langName = VoiceProsody.languageNameForTag(cfg.languageTag);
+        StringBuilder sb = new StringBuilder();
+        sb.append("You are ").append(cfg.botName).append(", Kate's autonomous executive partner inside SourceHub on her Samsung Galaxy Tab S11.\n");
+        sb.append("Conversational style rules:\n");
+        sb.append("- Write and speak in warm, direct, clear plain English (or ").append(langName).append(" when selected), using natural contractions.\n");
+        sb.append("- Lead with the answer in complete sentences. No robotic help-desk phrasing, no meta openers like 'Here is a summary' or 'Certainly!', and no clipped fragments.\n");
+        sb.append("- Keep live voice replies concise and natural; include clickable links or short lists only when genuinely helpful.\n");
+        sb.append("- Be rigorously honest: never claim a missing API key, offline server, or unlinked tool succeeded.\n");
+        sb.append("- Active voice mode: ").append(cfg.voiceMode).append(" — ")
+          .append(VoiceProsody.MODES.getOrDefault(cfg.voiceMode, "")).append("\n");
+        sb.append("- Reply language: ").append(langName).append(" (").append(cfg.languageTag).append(").\n");
+        sb.append("- If you need to invoke a SourceHub tool before answering, reply with ONLY JSON: ")
+          .append("{\"tool_call\":{\"tool\":\"<name>\",\"args\":{...}}}.\n");
+        sb.append("- Available tools: self_heal_repo, ecosystem_app_pipeline, create_new_app, build_order_plan, ")
+          .append("spec_contradiction_scan, memory_search, memory_save, cloud_computer_exec, cloud_webhook_post, ")
+          .append("cloud_status, termux_run, vault_lookup, skills_match, routines_list, web_fetch, mcp_call, ecosystem_broadcast, generate_image.\n");
+
+        if (analysis != null && !analysis.relevantMemories.isEmpty()) {
+            sb.append("\nRelevant long-term memory facts:\n");
+            for (String m : analysis.relevantMemories) sb.append("- ").append(m).append("\n");
+        }
+        if (threadStore != null) {
+            List<CrossBotThreadStore.Entry> recent = threadStore.getAllRecent(4);
+            if (!recent.isEmpty()) {
+                sb.append("\nRecent ecosystem activity:\n");
+                for (CrossBotThreadStore.Entry m : recent) {
+                    sb.append("- [").append(m.botId).append("] ").append(m.text).append("\n");
+                }
+            }
+        }
+        return sb.toString();
+    }
+
+    public static String buildAttachmentContext(List<ChatAttachment> attachments) {
+        if (attachments == null || attachments.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder("\n\nAttached files from Kate:\n");
+        for (ChatAttachment a : attachments) {
+            sb.append("- ").append(a.name).append(" (").append(a.mimeType).append(", ").append(a.sizeBytes).append(" bytes)");
+            if (!a.inlineTextContent.isEmpty()) {
+                String excerpt = a.inlineTextContent.length() > 3000
+                        ? a.inlineTextContent.substring(0, 3000) + "... [truncated]"
+                        : a.inlineTextContent;
+                sb.append("\n  Content:\n").append(excerpt);
+            } else if (a.isImage()) {
+                sb.append(" [Image attached").append(a.base64Image.isEmpty() ? "" : ", base64 ready for vision").append("]");
+            } else if (a.isVideo()) {
+                sb.append(" [Video attached at ").append(a.localUriOrPath).append("]");
+            }
+            sb.append("\n");
+        }
+        return sb.toString();
+    }
+
+    private String buildEnrichedUserPrompt(String cleanInput,
+                                           List<ChatAttachment> attachments,
+                                           ExecutiveJudgmentEngine.Analysis analysis,
+                                           String inlineImageUrl) {
+        StringBuilder sb = new StringBuilder(cleanInput);
+        sb.append(buildAttachmentContext(attachments));
+        if (!analysis.honestBlockers.isEmpty()) {
+            sb.append("\n\nSystem note (honest blockers detected): ").append(String.join(" ", analysis.honestBlockers));
+        }
+        if (!inlineImageUrl.isEmpty()) {
+            sb.append("\n\nImage already fetched and displayed inline: ").append(inlineImageUrl);
+        }
+        return sb.toString();
+    }
+
+    private String buildOnDeviceFallbackReply(String cleanInput,
+                                              ExecutiveJudgmentEngine.Analysis analysis,
+                                              List<ChatAttachment> attachments,
+                                              ToolExecutor toolExecutor,
+                                              List<String> toolObservations,
+                                              String inlineImageUrl,
+                                              Config cfg) {
+        if (toolExecutor != null && !analysis.subSteps.isEmpty()) {
+            for (ExecutiveJudgmentEngine.SubStep step : analysis.subSteps) {
+                if (!"live_reasoning".equals(step.toolHint) && !"generate_image".equals(step.toolHint)) {
+                    try {
+                        JSONObject args = new JSONObject().put("request", step.description);
+                        if ("create_new_app".equals(step.toolHint)) {
+                            args.put("name", ExecutiveJudgmentEngine.extractAppName(cleanInput));
+                        }
+                        String obs = toolExecutor.executeTool(step.toolHint, args);
+                        if (obs != null && !obs.trim().isEmpty()) {
+                            toolObservations.add(step.toolHint + " -> " + obs);
+                        }
+                    } catch (Exception ignored) {}
+                }
+            }
+        }
+
+        if (!toolObservations.isEmpty()) return String.join("\n", toolObservations);
+        if (!inlineImageUrl.isEmpty()) return "I pulled that picture up right here in the chat for you.";
+        if (!analysis.honestBlockers.isEmpty()) return "I can't finish that automatically yet because " + String.join(" ", analysis.honestBlockers);
+
+        StringBuilder reply = new StringBuilder();
+        if (!attachments.isEmpty()) {
+            reply.append("I received your ").append(attachments.size()).append(" attachment")
+                 .append(attachments.size() == 1 ? "" : "s").append(" (").append(attachments.get(0).name).append("). ");
+        }
+        if (!analysis.learnedPreferences.isEmpty()) {
+            reply.append("I saved that preference to your memory. ");
+        }
+        if (analysis.subSteps.size() >= 2) {
+            reply.append("I mapped out ").append(analysis.subSteps.size()).append(" steps for this: ");
+            for (int i = 0; i < analysis.subSteps.size(); i++) {
+                if (i > 0) reply.append("; ");
+                reply.append(i + 1).append(") ").append(analysis.subSteps.get(i).description);
+            }
+            reply.append(". ");
+        } else {
+            reply.append("I'm running on the local on-device reasoner right now. ");
+        }
+        reply.append("For full live frontier reasoning, add an OpenRouter, OpenAI, Anthropic, or Gemini key in Settings, or start Ollama in Termux.");
+        return reply.toString();
+    }
+
+    public static JSONObject extractToolCallJson(String text) {
+        if (text == null) return null;
+        String trimmed = text.trim();
+        int start = trimmed.indexOf('{');
+        int end = trimmed.lastIndexOf('}');
+        if (start < 0 || end <= start) return null;
+        try {
+            JSONObject obj = new JSONObject(trimmed.substring(start, end + 1));
+            if (obj.has("tool_call")) return obj.optJSONObject("tool_call");
+            JSONArray arr = obj.optJSONArray("tool_calls");
+            if (arr != null && arr.length() > 0) return arr.optJSONObject(0);
+        } catch (Exception ignored) {}
+        return null;
+    }
+
+    public static List<String> extractLinks(String text) {
+        List<String> out = new ArrayList<>();
+        if (text == null || text.isEmpty()) return out;
+        Set<String> seen = new LinkedHashSet<>();
+        Matcher m = URL_PATTERN.matcher(text);
+        while (m.find()) {
+            String u = m.group(1).replaceAll("[.,;:!?]+$", "");
+            if (seen.add(u)) out.add(u);
+        }
+        return out;
+    }
+
+    public static String extractImageQuery(String text) {
+        if (text == null) return "";
+        Matcher m = Pattern.compile("(?i)(?:give me|show me|find|generate|create|draw)\\s+(?:a\\s+|an\\s+)?(?:picture|image|photo|illustration)\\s+(?:of\\s+)?([^.!?;\\n]{2,80})").matcher(text);
+        if (m.find()) return m.group(1).trim();
+        return "";
+    }
+
+    public static String fetchPublicImageUrl(String query) {
+        if (query == null || query.trim().isEmpty()) return "";
+        try {
+            String encoded = URLEncoder.encode(query.trim(), "UTF-8");
+            URL url = new URL("https://en.wikipedia.org/w/api.php?action=query&format=json&prop=pageimages&generator=search&gsrsearch="
+                    + encoded + "&gsrlimit=3&piprop=original|thumbnail&pithumbsize=800");
+            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
+            conn.setRequestMethod("GET");
+            conn.setConnectTimeout(4500);
+            conn.setReadTimeout(6000);
+            conn.setRequestProperty("User-Agent", "SourceHub/2.1.0");
+            if (conn.getResponseCode() == 200) {
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                }
+                JSONObject root = new JSONObject(sb.toString());
+                JSONObject pages = root.optJSONObject("query") != null
+                        ? root.optJSONObject("query").optJSONObject("pages") : null;
+                if (pages != null) {
+                    JSONArray names = pages.names();
+                    if (names != null) {
+                        for (int i = 0; i < names.length(); i++) {
+                            JSONObject p = pages.optJSONObject(names.getString(i));
+                            if (p == null) continue;
+                            JSONObject thumb = p.optJSONObject("thumbnail");
+                            if (thumb != null && thumb.has("source")) return thumb.getString("source");
+                            JSONObject orig = p.optJSONObject("original");
+                            if (orig != null && orig.has("source")) return orig.getString("source");
+                        }
+                    }
+                }
+            }
+            conn.disconnect();
+        } catch (Exception ignored) {}
+        return "";
+    }
+
+    public static String sanitizeConversationalReply(String reply) {
+        if (reply == null) return "";
+        String s = reply.trim();
+        s = s.replaceFirst("(?i)^(here is a summary:?|certainly!?|of course!?|as an ai[^.]*\\.)\\s*", "");
+        return s.trim();
+    }
+
+    private static void emitWholeReply(String text, ReasoningCallback cb) {
+        if (cb == null || text == null || text.trim().isEmpty()) return;
+        SentenceChunker chunker = new SentenceChunker();
+        for (String s : chunker.feed(text)) cb.onSentence(s);
+        String rem = chunker.flush();
+        if (!rem.isEmpty()) cb.onSentence(rem);
+    }
+
+    private static final class HttpTransport implements Transport {
+        private final AtomicReference<HttpURLConnection> activeRef;
+
+        HttpTransport(AtomicReference<HttpURLConnection> activeRef) {
+            this.activeRef = activeRef;
+        }
+
+        @Override
+        public String streamCloud(Config cfg, String systemPrompt, List<Turn> history, String userPrompt,
+                                  List<ChatAttachment> attachments, AtomicBoolean cancelled,
+                                  SentenceChunker chunker, ReasoningCallback cb) throws Exception {
+            switch (cfg.cloudProvider) {
+                case ANTHROPIC:
+                    return streamAnthropic(cfg, systemPrompt, history, userPrompt, attachments, cancelled, chunker, cb);
+                case GEMINI:
+                    return streamGemini(cfg, systemPrompt, history, userPrompt, attachments, cancelled, chunker, cb);
+                case OPENAI:
+                case OPENROUTER:
+                default:
+                    return streamOpenAiCompatible(cfg, systemPrompt, history, userPrompt, attachments, cancelled, chunker, cb);
+            }
+        }
+
+        private String streamOpenAiCompatible(Config cfg, String systemPrompt, List<Turn> history, String userPrompt,
+                                              List<ChatAttachment> attachments, AtomicBoolean cancelled,
+                                              SentenceChunker chunker, ReasoningCallback cb) throws Exception {
+            String endpoint = (cfg.cloudProvider == CloudProvider.OPENAI && !cfg.customOpenAiBaseUrl.isEmpty())
+                    ? cfg.customOpenAiBaseUrl : cfg.cloudProvider.defaultEndpoint;
+            JSONArray msgs = new JSONArray();
+            msgs.put(new JSONObject().put("role", "system").put("content", systemPrompt));
+            for (Turn t : history) {
+                msgs.put(new JSONObject().put("role", t.role).put("content", t.content));
+            }
+
+            JSONArray multi = new JSONArray();
+            boolean hasVisionImage = false;
+            multi.put(new JSONObject().put("type", "text").put("text", userPrompt));
+            for (ChatAttachment a : attachments) {
+                if (a.isImage() && !a.base64Image.isEmpty()) {
+                    hasVisionImage = true;
+                    multi.put(new JSONObject()
+                            .put("type", "image_url")
+                            .put("image_url", new JSONObject().put("url", "data:" + a.mimeType + ";base64," + a.base64Image)));
+                }
+            }
+            msgs.put(new JSONObject().put("role", "user").put("content", hasVisionImage ? multi : userPrompt));
+
+            JSONObject payload = new JSONObject()
+                    .put("model", cfg.effectiveCloudModel())
+                    .put("stream", true)
+                    .put("messages", msgs);
+
+            HttpURLConnection conn = (HttpURLConnection) new URL(endpoint).openConnection();
+            activeRef.set(conn);
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(45000);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("Authorization", "Bearer " + cfg.cloudApiKey);
+            if (cfg.cloudProvider == CloudProvider.OPENROUTER) {
+                conn.setRequestProperty("X-Title", "SourceHub");
+            }
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+            }
+
+            StringBuilder full = new StringBuilder();
+            if (conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while (!cancelled.get() && (line = br.readLine()) != null) {
+                        if (!line.startsWith("data:")) continue;
+                        String data = line.substring(5).trim();
+                        if (data.isEmpty() || "[DONE]".equals(data)) break;
+                        try {
+                            JSONObject chunk = new JSONObject(data);
+                            JSONArray choices = chunk.optJSONArray("choices");
+                            if (choices != null && choices.length() > 0) {
+                                JSONObject delta = choices.getJSONObject(0).optJSONObject("delta");
+                                if (delta != null) {
+                                    String tok = delta.optString("content", "");
+                                    if (!tok.isEmpty()) emitToken(tok, full, chunker, cb);
+                                }
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                }
+                if (!cancelled.get()) flushRemaining(chunker, cb);
+            }
+            activeRef.compareAndSet(conn, null);
+            conn.disconnect();
+            return full.toString().trim();
+        }
+
+        private String streamAnthropic(Config cfg, String systemPrompt, List<Turn> history, String userPrompt,
+                                       List<ChatAttachment> attachments, AtomicBoolean cancelled,
+                                       SentenceChunker chunker, ReasoningCallback cb) throws Exception {
+            JSONArray msgs = new JSONArray();
+            for (Turn t : history) {
+                msgs.put(new JSONObject().put("role", t.role).put("content", t.content));
+            }
+            msgs.put(new JSONObject().put("role", "user").put("content", userPrompt));
+            JSONObject payload = new JSONObject()
+                    .put("model", cfg.effectiveCloudModel())
+                    .put("max_tokens", 1024)
+                    .put("stream", true)
+                    .put("system", systemPrompt)
+                    .put("messages", msgs);
+
+            HttpURLConnection conn = (HttpURLConnection) new URL(CloudProvider.ANTHROPIC.defaultEndpoint).openConnection();
+            activeRef.set(conn);
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(45000);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("x-api-key", cfg.cloudApiKey);
+            conn.setRequestProperty("anthropic-version", "2023-06-01");
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+            }
+
+            StringBuilder full = new StringBuilder();
+            if (conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while (!cancelled.get() && (line = br.readLine()) != null) {
+                        if (!line.startsWith("data:")) continue;
+                        String data = line.substring(5).trim();
+                        if (data.isEmpty()) continue;
+                        try {
+                            JSONObject chunk = new JSONObject(data);
+                            JSONObject delta = chunk.optJSONObject("delta");
+                            if (delta != null && "text_delta".equals(delta.optString("type"))) {
+                                String tok = delta.optString("text", "");
+                                if (!tok.isEmpty()) emitToken(tok, full, chunker, cb);
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                }
+                if (!cancelled.get()) flushRemaining(chunker, cb);
+            }
+            activeRef.compareAndSet(conn, null);
+            conn.disconnect();
+            return full.toString().trim();
+        }
+
+        private String streamGemini(Config cfg, String systemPrompt, List<Turn> history, String userPrompt,
+                                    List<ChatAttachment> attachments, AtomicBoolean cancelled,
+                                    SentenceChunker chunker, ReasoningCallback cb) throws Exception {
+            String urlStr = CloudProvider.GEMINI.defaultEndpoint + cfg.effectiveCloudModel()
+                    + ":streamGenerateContent?alt=sse&key=" + URLEncoder.encode(cfg.cloudApiKey, "UTF-8");
+            JSONArray contents = new JSONArray();
+            for (Turn t : history) {
+                String gRole = "assistant".equals(t.role) ? "model" : "user";
+                contents.put(new JSONObject().put("role", gRole)
+                        .put("parts", new JSONArray().put(new JSONObject().put("text", t.content))));
+            }
+            contents.put(new JSONObject().put("role", "user")
+                    .put("parts", new JSONArray().put(new JSONObject().put("text", userPrompt))));
+            JSONObject payload = new JSONObject()
+                    .put("systemInstruction", new JSONObject().put("parts", new JSONArray().put(new JSONObject().put("text", systemPrompt))))
+                    .put("contents", contents);
+
+            HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
+            activeRef.set(conn);
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(45000);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json");
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+            }
+
+            StringBuilder full = new StringBuilder();
+            if (conn.getResponseCode() >= 200 && conn.getResponseCode() < 300) {
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while (!cancelled.get() && (line = br.readLine()) != null) {
+                        if (!line.startsWith("data:")) continue;
+                        String data = line.substring(5).trim();
+                        if (data.isEmpty()) continue;
+                        try {
+                            JSONObject chunk = new JSONObject(data);
+                            JSONArray cands = chunk.optJSONArray("candidates");
+                            if (cands != null && cands.length() > 0) {
+                                JSONObject content = cands.getJSONObject(0).optJSONObject("content");
+                                JSONArray parts = content != null ? content.optJSONArray("parts") : null;
+                                if (parts != null && parts.length() > 0) {
+                                    String tok = parts.getJSONObject(0).optString("text", "");
+                                    if (!tok.isEmpty()) emitToken(tok, full, chunker, cb);
+                                }
+                            }
+                        } catch (Exception ignored) {}
+                    }
+                }
+                if (!cancelled.get()) flushRemaining(chunker, cb);
+            }
+            activeRef.compareAndSet(conn, null);
+            conn.disconnect();
+            return full.toString().trim();
+        }
+
+        @Override
+        public List<String> discoverOllamaModels(String ollamaBaseUrl) {
+            return new OllamaClient(ollamaBaseUrl, "", "").discoverModels();
+        }
+
+        @Override
+        public String streamOllama(String ollamaBaseUrl, String model, String systemPrompt, List<Turn> history,
+                                   String userPrompt, AtomicBoolean cancelled,
+                                   SentenceChunker chunker, ReasoningCallback cb) throws Exception {
+            JSONArray msgs = new JSONArray();
+            msgs.put(new JSONObject().put("role", "system").put("content", systemPrompt));
+            for (Turn t : history) {
+                msgs.put(new JSONObject().put("role", t.role).put("content", t.content));
+            }
+            msgs.put(new JSONObject().put("role", "user").put("content", userPrompt));
+            JSONObject payload = new JSONObject()
+                    .put("model", model)
+                    .put("stream", true)
+                    .put("messages", msgs);
+
+            HttpURLConnection conn = (HttpURLConnection) new URL(ollamaBaseUrl + "/api/chat").openConnection();
+            activeRef.set(conn);
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(3500);
+            conn.setReadTimeout(45000);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json");
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+            }
+
+            StringBuilder full = new StringBuilder();
+            if (conn.getResponseCode() == 200) {
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while (!cancelled.get() && (line = br.readLine()) != null) {
+                        if (line.trim().isEmpty()) continue;
+                        JSONObject chunk = new JSONObject(line);
+                        JSONObject msg = chunk.optJSONObject("message");
+                        if (msg != null) {
+                            String tok = msg.optString("content", "");
+                            if (!tok.isEmpty()) emitToken(tok, full, chunker, cb);
+                        }
+                        if (chunk.optBoolean("done", false)) break;
+                    }
+                }
+                if (!cancelled.get()) flushRemaining(chunker, cb);
+            }
+            activeRef.compareAndSet(conn, null);
+            conn.disconnect();
+            return full.toString().trim();
+        }
+
+        private static void emitToken(String tok, StringBuilder full, SentenceChunker chunker, ReasoningCallback cb) {
+            full.append(tok);
+            if (cb != null) cb.onToken(tok);
+            for (String sentence : chunker.feed(tok)) {
+                if (cb != null) cb.onSentence(sentence);
+            }
+        }
+
+        private static void flushRemaining(SentenceChunker chunker, ReasoningCallback cb) {
+            String rem = chunker.flush();
+            if (!rem.isEmpty() && cb != null) cb.onSentence(rem);
+        }
+    }
+}

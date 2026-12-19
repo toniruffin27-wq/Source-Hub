@@ -34,7 +34,7 @@ on:
 
 jobs:
   apk:
-    name: Build & Verify Source Hub v2.0.0 APK
+    name: Build & Verify Source Hub v2.1.0 APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -62,6 +62,12 @@ jobs:
           test -s app/src/main/java/com/source/hub/OfflineAsr.java
           test -s app/src/main/java/com/source/hub/SelfHealingEngine.java
           test -s app/src/main/java/com/source/hub/CloudServices.java
+          test -s app/src/main/java/com/source/hub/LiveReasoningEngine.java
+          test -s app/src/main/java/com/source/hub/ExecutiveJudgmentEngine.java
+          test -s app/src/main/java/com/source/hub/NeuralVoiceLibrary.java
+          test -s app/src/main/java/com/source/hub/AppScaffolder.java
+          test -s app/src/main/java/com/source/hub/LiveCallService.java
+          test -s app/src/main/java/com/source/hub/VoiceMeterView.java
           if grep -rn "FLAG_SECURE" app/src/main/; then
             echo "::error::FLAG_SECURE found in app/src/main/"
             exit 1
@@ -156,7 +162,7 @@ jobs:
           set -euo pipefail
           TAG="${{ steps.apk.outputs.tag }}"
           FILE="${{ steps.apk.outputs.file }}"
-          NOTES="SourceHub v${{ steps.apk.outputs.version }} (vc${{ steps.apk.outputs.code }}) — built from ${GITHUB_SHA} (CI run ${GITHUB_RUN_ID}). 13-page native autonomous suite, bundled arm64-v8a sherpa-onnx streaming Zipformer, EcosystemBus (74e8ddb4), 5 Executive Manager engines, Self-Healing CI/App repair, and 6 Cloud Services."
+          NOTES="SourceHub v${{ steps.apk.outputs.version }} (vc${{ steps.apk.outputs.code }}) — built from ${GITHUB_SHA} (CI run ${GITHUB_RUN_ID}). Executive chat-first v7 zero-blue suite, LiveReasoningEngine (Cloud Frontier / Ollama / On-Device + ReAct), ExecutiveJudgmentEngine, GitHub-sourced NeuralVoiceLibrary, Per-Bot Voice/Speed/Language, LiveCallService background voice continuity, AppScaffolder new-app creator, and pre-wired Cloudflare Workers bridge."
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$FILE" --clobber
             gh release edit "$TAG" --target "$GITHUB_SHA" --title "SourceHub $TAG" --notes "$NOTES"

@@ -126,4 +126,15 @@ public final class AppManagerPipeline {
             return false;
         }
     }
+
+    /**
+     * Creates a brand-new Android app repository from scratch on Kate's GitHub,
+     * commits all Gradle + MainActivity (v7 zero-blue executive theme) + CI release workflow files,
+     * and dispatches the APK build workflow end-to-end.
+     */
+    public static AppScaffolder.ScaffoldResult createAndBuildNewApp(
+            String appName, String description, String githubToken, boolean isPrivate) {
+        return AppScaffolder.createAndBuild(appName, description, githubToken, isPrivate);
+    }
+
 }
