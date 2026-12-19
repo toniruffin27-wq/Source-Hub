@@ -21,13 +21,49 @@ import java.util.List;
 public final class GitHubCodingClient {
     private static final String API = "https://api.github.com";
     private final String token;
+    private final String bridgeUrl;
+    private final String bridgeClientSecret;
 
     public GitHubCodingClient(String token) {
+        this(token, CloudServices.DEFAULT_CLOUDFLARE_BRIDGE_URL, CloudServices.DEFAULT_BRIDGE_CLIENT_SECRET);
+    }
+
+    public GitHubCodingClient(String token, String bridgeUrl, String bridgeClientSecret) {
         this.token = token == null ? "" : token.trim();
+        this.bridgeUrl = bridgeUrl == null ? "" : bridgeUrl.trim().replaceAll("/+$", "");
+        this.bridgeClientSecret = bridgeClientSecret == null ? "" : bridgeClientSecret.trim();
+    }
+
+    public boolean usesCloudBridge() {
+        return token.isEmpty() && !bridgeUrl.isEmpty() && !bridgeClientSecret.isEmpty();
     }
 
     public boolean hasToken() {
-        return !token.isEmpty();
+        return !token.isEmpty() || usesCloudBridge();
+    }
+
+    public static JSONObject buildProxyPayload(String method, String urlOrPath, String jsonBody) throws Exception {
+        String ghPath = urlOrPath == null ? "" : urlOrPath.trim();
+        if (ghPath.startsWith(API)) {
+            ghPath = ghPath.substring(API.length());
+        }
+        if (!ghPath.startsWith("/")) {
+            ghPath = "/" + ghPath;
+        }
+        JSONObject payload = new JSONObject()
+                .put("method", method == null ? "GET" : method.trim().toUpperCase())
+                .put("path", ghPath);
+        if (jsonBody != null && !jsonBody.trim().isEmpty()) {
+            String trimmed = jsonBody.trim();
+            if (trimmed.startsWith("{")) {
+                payload.put("body", new JSONObject(trimmed));
+            } else if (trimmed.startsWith("[")) {
+                payload.put("body", new JSONArray(trimmed));
+            } else {
+                payload.put("body", trimmed);
+            }
+        }
+        return payload;
     }
 
 
@@ -298,12 +334,28 @@ public final class GitHubCodingClient {
     }
 
     private HttpURLConnection open(String method, String urlStr, String jsonBody) throws Exception {
+        if (usesCloudBridge()) {
+            HttpURLConnection conn = (HttpURLConnection) new URL(bridgeUrl + "/github/proxy").openConnection();
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(6000);
+            conn.setReadTimeout(20000);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Accept", "application/json");
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("User-Agent", "SourceHub/2.1.1");
+            conn.setRequestProperty(CloudServices.BRIDGE_CLIENT_HEADER, bridgeClientSecret);
+            String proxyBody = buildProxyPayload(method, urlStr, jsonBody).toString();
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(proxyBody.getBytes(StandardCharsets.UTF_8));
+            }
+            return conn;
+        }
         HttpURLConnection conn = (HttpURLConnection) new URL(urlStr).openConnection();
         conn.setRequestMethod(method);
         conn.setConnectTimeout(6000);
         conn.setReadTimeout(15000);
         conn.setRequestProperty("Accept", "application/vnd.github+json");
-        conn.setRequestProperty("User-Agent", "SourceHub-v2.1.0");
+        conn.setRequestProperty("User-Agent", "SourceHub/2.1.1");
         if (!token.isEmpty()) {
             conn.setRequestProperty("Authorization", "Bearer " + token);
         }

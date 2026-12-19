@@ -5,7 +5,13 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
+import android.media.AudioAttributes;
+import android.media.MediaPlayer;
 import android.media.MediaRecorder;
+import android.media.PlaybackParams;
+import android.util.Base64;
+import java.io.File;
+import java.io.FileOutputStream;
 import android.media.audiofx.AcousticEchoCanceler;
 import android.os.Build;
 import android.os.Bundle;
@@ -52,6 +58,9 @@ public final class VoiceEngine {
     private volatile NeuralVoiceLibrary neuralLibrary;
     private final java.util.concurrent.ExecutorService ttsExec = java.util.concurrent.Executors.newSingleThreadExecutor();
     private Thread captureThread;
+    private volatile MediaPlayer studioPlayer;
+    private final AtomicBoolean studioMeterRunning = new AtomicBoolean(false);
+    private volatile Runnable onBargeInCancelHook;
 
     public VoiceEngine(Context ctx, Listener listener) {
         this.ctx = ctx.getApplicationContext();
@@ -78,6 +87,138 @@ public final class VoiceEngine {
                         if (listener != null) listener.onSpeakingChanged(false);
                     }
                 });
+            }
+        });
+    }
+
+    public static String mapToStudioVoice(String botOrVoiceName) {
+        if (botOrVoiceName == null) return "coral";
+        switch (botOrVoiceName.trim().toLowerCase(Locale.US)) {
+            case "ara":
+            case "sevz":
+            case "shimmer":
+                return "shimmer";
+            case "rex":
+            case "sourcebots":
+            case "ash":
+                return "ash";
+            case "sal":
+            case "sage":
+                return "sage";
+            case "leo":
+            case "gsai":
+            case "great source ai":
+            case "ballad":
+                return "ballad";
+            case "una":
+            case "verse":
+                return "verse";
+            case "eve":
+            case "coral":
+            default:
+                return "coral";
+        }
+    }
+
+    public void setOnBargeInCancelHook(Runnable hook) {
+        this.onBargeInCancelHook = hook;
+    }
+
+    public String getVoiceName() {
+        return voiceProfile != null ? voiceProfile.name : "Eve";
+    }
+
+    public float getSpeed() {
+        return speedMultiplier;
+    }
+
+    public String getLanguageTag() {
+        return languageTag;
+    }
+
+    public void playStudioAudioBase64(String base64Mp3, Runnable onStart, Runnable onDone) {
+        if (base64Mp3 == null || base64Mp3.trim().isEmpty()) {
+            if (onDone != null) onDone.run();
+            return;
+        }
+        stopSpeaking();
+        ttsExec.submit(() -> {
+            File tmp = null;
+            try {
+                byte[] bytes = Base64.decode(base64Mp3.trim(), Base64.DEFAULT);
+                tmp = new File(ctx.getCacheDir(), "studio_turn_" + System.currentTimeMillis() + ".mp3");
+                try (FileOutputStream fos = new FileOutputStream(tmp)) {
+                    fos.write(bytes);
+                }
+                final File playedFile = tmp;
+                MediaPlayer mp = new MediaPlayer();
+                mp.setAudioAttributes(new AudioAttributes.Builder()
+                        .setUsage(AudioAttributes.USAGE_VOICE_COMMUNICATION)
+                        .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
+                        .build());
+                mp.setDataSource(playedFile.getAbsolutePath());
+                mp.prepare();
+                if (Build.VERSION.SDK_INT >= 23) {
+                    try {
+                        PlaybackParams pp = mp.getPlaybackParams();
+                        pp.setSpeed(BotVoiceSettings.clampSpeed(speedMultiplier));
+                        mp.setPlaybackParams(pp);
+                    } catch (Throwable ignored) {}
+                }
+                studioPlayer = mp;
+                speaking.set(true);
+                studioMeterRunning.set(true);
+                if (listener != null) listener.onSpeakingChanged(true);
+                if (onStart != null) onStart.run();
+
+                mp.setOnCompletionListener(player -> {
+                    studioMeterRunning.set(false);
+                    speaking.set(false);
+                    try { player.release(); } catch (Throwable ignored) {}
+                    if (studioPlayer == player) studioPlayer = null;
+                    try { playedFile.delete(); } catch (Throwable ignored) {}
+                    if (listener != null) {
+                        listener.onSpeakingChanged(false);
+                        listener.onAmplitude(0f);
+                    }
+                    if (onDone != null) onDone.run();
+                });
+                mp.setOnErrorListener((player, what, extra) -> {
+                    studioMeterRunning.set(false);
+                    speaking.set(false);
+                    try { player.release(); } catch (Throwable ignored) {}
+                    if (studioPlayer == player) studioPlayer = null;
+                    try { playedFile.delete(); } catch (Throwable ignored) {}
+                    if (listener != null) {
+                        listener.onSpeakingChanged(false);
+                        listener.onAmplitude(0f);
+                    }
+                    if (onDone != null) onDone.run();
+                    return true;
+                });
+
+                mp.start();
+                Thread meterThread = new Thread(() -> {
+                    double phase = 0.0;
+                    while (studioMeterRunning.get() && speaking.get()) {
+                        MediaPlayer cur = studioPlayer;
+                        if (cur == null) break;
+                        try {
+                            if (!cur.isPlaying()) break;
+                        } catch (Throwable ignored) { break; }
+                        phase += 0.42;
+                        float level = (float) (0.42 + 0.30 * Math.abs(Math.sin(phase)) + 0.14 * Math.abs(Math.cos(phase * 1.7)));
+                        if (listener != null) listener.onAmplitude(Math.min(0.95f, level));
+                        try { Thread.sleep(65); } catch (InterruptedException e) { break; }
+                    }
+                }, "SourceHub-StudioMeter");
+                meterThread.start();
+            } catch (Throwable t) {
+                studioMeterRunning.set(false);
+                speaking.set(false);
+                if (tmp != null) { try { tmp.delete(); } catch (Throwable ignored) {} }
+                if (listener != null) listener.onSpeakingChanged(false);
+                if (onDone != null) onDone.run();
             }
         });
     }
@@ -138,7 +279,18 @@ public final class VoiceEngine {
     }
 
     public void stopSpeaking() {
+        studioMeterRunning.set(false);
         speaking.set(false);
+        Runnable cancelHook = onBargeInCancelHook;
+        if (cancelHook != null) {
+            try { cancelHook.run(); } catch (Throwable ignored) {}
+        }
+        MediaPlayer mp = studioPlayer;
+        studioPlayer = null;
+        if (mp != null) {
+            try { if (mp.isPlaying()) mp.stop(); } catch (Throwable ignored) {}
+            try { mp.release(); } catch (Throwable ignored) {}
+        }
         if (listener != null) listener.onSpeakingChanged(false);
         if (neuralLibrary != null) neuralLibrary.stopPlayback();
         if (tts != null) {

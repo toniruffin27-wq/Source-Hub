@@ -73,9 +73,12 @@ public final class LiveReasoningEngine {
         public final String languageTag;
         public final boolean thinkMode;
         public final boolean deepSearch;
+        public final String bridgeUrl;
+        public final String bridgeClientSecret;
 
         public Config(ProviderMode mode, CloudProvider cloudProvider, String cloudApiKey, String customModelOverride, String customOpenAiBaseUrl, String ollamaBaseUrl, String preferredOllamaModel, String botName, String voiceMode, String languageTag) {
-            this(mode, cloudProvider, cloudApiKey, customModelOverride, customOpenAiBaseUrl, ollamaBaseUrl, preferredOllamaModel, botName, voiceMode, languageTag, false, false);
+            this(mode, cloudProvider, cloudApiKey, customModelOverride, customOpenAiBaseUrl, ollamaBaseUrl, preferredOllamaModel, botName, voiceMode, languageTag, false, false,
+                    CloudServices.DEFAULT_CLOUDFLARE_BRIDGE_URL, CloudServices.DEFAULT_BRIDGE_CLIENT_SECRET);
         }
 
         public Config(ProviderMode mode,
@@ -90,6 +93,24 @@ public final class LiveReasoningEngine {
                       String languageTag,
                       boolean thinkMode,
                       boolean deepSearch) {
+            this(mode, cloudProvider, cloudApiKey, customModelOverride, customOpenAiBaseUrl, ollamaBaseUrl, preferredOllamaModel, botName, voiceMode, languageTag, thinkMode, deepSearch,
+                    CloudServices.DEFAULT_CLOUDFLARE_BRIDGE_URL, CloudServices.DEFAULT_BRIDGE_CLIENT_SECRET);
+        }
+
+        public Config(ProviderMode mode,
+                      CloudProvider cloudProvider,
+                      String cloudApiKey,
+                      String customModelOverride,
+                      String customOpenAiBaseUrl,
+                      String ollamaBaseUrl,
+                      String preferredOllamaModel,
+                      String botName,
+                      String voiceMode,
+                      String languageTag,
+                      boolean thinkMode,
+                      boolean deepSearch,
+                      String bridgeUrl,
+                      String bridgeClientSecret) {
             this.mode = mode == null ? ProviderMode.AUTO : mode;
             this.cloudProvider = cloudProvider == null ? CloudProvider.OPENROUTER : cloudProvider;
             this.cloudApiKey = cloudApiKey == null ? "" : cloudApiKey.trim();
@@ -103,14 +124,54 @@ public final class LiveReasoningEngine {
             this.languageTag = (languageTag == null || languageTag.trim().isEmpty()) ? "en-US" : languageTag.trim();
             this.thinkMode = thinkMode;
             this.deepSearch = deepSearch;
+            this.bridgeUrl = bridgeUrl == null ? "" : bridgeUrl.trim().replaceAll("/+$", "");
+            this.bridgeClientSecret = bridgeClientSecret == null ? "" : bridgeClientSecret.trim();
         }
 
         public String effectiveCloudModel() {
+            if (usesCloudBridge()) {
+                return customModelOverride.isEmpty() ? "openai/gpt-4o-mini" : customModelOverride;
+            }
             return customModelOverride.isEmpty() ? cloudProvider.defaultModel : customModelOverride;
         }
 
         public boolean hasCloudKey() {
             return !cloudApiKey.isEmpty();
+        }
+
+        public boolean hasCloudBridge() {
+            return !bridgeUrl.isEmpty() && !bridgeClientSecret.isEmpty();
+        }
+
+        public boolean usesCloudBridge() {
+            return !hasCloudKey() && hasCloudBridge();
+        }
+
+        public boolean hasAnyCloudAccess() {
+            return hasCloudKey() || hasCloudBridge();
+        }
+    }
+
+    public static final class VoiceTurnResult {
+        public final boolean ok;
+        public final String transcript;
+        public final String audioBase64;
+        public final String format;
+        public final String voice;
+        public final String model;
+        public final String engine;
+        public final String error;
+
+        public VoiceTurnResult(boolean ok, String transcript, String audioBase64, String format,
+                               String voice, String model, String engine, String error) {
+            this.ok = ok;
+            this.transcript = transcript == null ? "" : transcript;
+            this.audioBase64 = audioBase64 == null ? "" : audioBase64;
+            this.format = format == null ? "mp3" : format;
+            this.voice = voice == null ? "coral" : voice;
+            this.model = model == null ? "" : model;
+            this.engine = engine == null ? "" : engine;
+            this.error = error == null ? "" : error;
         }
     }
 
@@ -341,15 +402,27 @@ public final class LiveReasoningEngine {
         }
 
         String inlineImageUrl = "";
-        String imageQuery = extractImageQuery(cleanInput);
+        String videoPrompt = extractVideoPrompt(cleanInput);
+        if (!videoPrompt.isEmpty() && toolExecutor != null) {
+            try {
+                String vidResult = toolExecutor.executeTool("generate_video", new JSONObject().put("prompt", videoPrompt).put("request", cleanInput));
+                if (vidResult != null && !vidResult.trim().isEmpty()) {
+                    toolObservations.add("generate_video(" + videoPrompt + ") -> " + vidResult.trim());
+                    trace.append("\nVideo Job: ").append(vidResult.trim());
+                    if (callback != null) callback.onToolStep("generate_video", vidResult.trim());
+                }
+            } catch (Exception ignored) {}
+        }
+
+        String imageQuery = videoPrompt.isEmpty() ? extractImageQuery(cleanInput) : "";
         if (!imageQuery.isEmpty() && toolExecutor != null) {
             try {
                 String imgResult = toolExecutor.executeTool("generate_image", new JSONObject().put("query", imageQuery));
-                if (imgResult != null && (imgResult.startsWith("http://") || imgResult.startsWith("https://"))) {
+                if (imgResult != null && (imgResult.startsWith("http://") || imgResult.startsWith("https://") || imgResult.startsWith("data:image/"))) {
                     inlineImageUrl = imgResult.trim();
-                    toolObservations.add("generate_image(" + imageQuery + ") -> " + inlineImageUrl);
-                    trace.append("\nInline Image: ").append(inlineImageUrl);
-                    if (callback != null) callback.onToolStep("generate_image", inlineImageUrl);
+                    toolObservations.add("generate_image(" + imageQuery + ") -> " + (inlineImageUrl.startsWith("data:") ? "inline-studio-image" : inlineImageUrl));
+                    trace.append("\nInline Image: ").append(inlineImageUrl.startsWith("data:") ? "SourceHub Cloud Studio Image" : inlineImageUrl);
+                    if (callback != null) callback.onToolStep("generate_image", "Image ready");
                 }
             } catch (Exception ignored) {}
         }
@@ -441,11 +514,12 @@ public final class LiveReasoningEngine {
                                                       ReasoningCallback callback) {
         List<Turn> histSnapshot = getHistorySnapshot();
 
-        boolean tryCloud = (cfg.mode == ProviderMode.AUTO || cfg.mode == ProviderMode.CLOUD_FRONTIER) && cfg.hasCloudKey();
+        boolean tryCloud = (cfg.mode == ProviderMode.AUTO || cfg.mode == ProviderMode.CLOUD_FRONTIER) && cfg.hasAnyCloudAccess();
         if (tryCloud && !cancelled.get()) {
-            String providerTag = "CLOUD_" + cfg.cloudProvider.name();
+            String providerTag = cfg.usesCloudBridge() ? "CLOUD_BRIDGE" : ("CLOUD_" + cfg.cloudProvider.name());
+            String providerLabel = cfg.usesCloudBridge() ? "SourceHub Cloud Bridge" : cfg.cloudProvider.displayName;
             String model = cfg.effectiveCloudModel();
-            if (callback != null) callback.onProviderSelected(cfg.cloudProvider.displayName, model);
+            if (callback != null) callback.onProviderSelected(providerLabel, model);
             try {
                 SentenceChunker chunker = new SentenceChunker();
                 String out = transport.streamCloud(cfg, systemPrompt, histSnapshot, userPrompt, attachments, cancelled, chunker, callback);
@@ -638,6 +712,177 @@ public final class LiveReasoningEngine {
         return out;
     }
 
+
+    public static String extractVideoPrompt(String text) {
+        if (text == null) return "";
+        String t = text.trim();
+        String low = t.toLowerCase(Locale.US);
+        if (low.matches(".*\\b(make|create|generate|render|produce)\\s+(me\\s+)?(a\\s+)?(short\\s+)?video(\\s+with\\s+sound)?\\b.*")) {
+            String cleaned = t.replaceAll("(?i)^.*\\bvideo(\\s+with\\s+sound)?(\\s+(of|about|for|showing))?\\s*", "").trim();
+            return cleaned.isEmpty() ? t : cleaned;
+        }
+        return "";
+    }
+
+    public static String extractVideoUrl(String text) {
+        if (text == null) return "";
+        for (String link : extractLinks(text)) {
+            if (link.toLowerCase(Locale.US).contains(".mp4")) return link;
+        }
+        return "";
+    }
+
+    public static JSONObject buildImaginePayload(String prompt) throws Exception {
+        return new JSONObject().put("prompt", prompt == null ? "" : prompt.trim());
+    }
+
+    public static String parseImagineResponse(String jsonStr) {
+        if (jsonStr == null || jsonStr.trim().isEmpty()) return "";
+        try {
+            JSONObject o = new JSONObject(jsonStr);
+            if (!o.optBoolean("ok", false)) return "";
+            String url = o.optString("imageUrl", "").trim();
+            if (!url.isEmpty()) return url;
+            String b64 = o.optString("imageBase64", "").trim();
+            if (!b64.isEmpty()) return "data:image/jpeg;base64," + b64;
+        } catch (Exception ignored) {}
+        return "";
+    }
+
+    public static String generateBridgeImage(String prompt, String bridgeUrl, String clientSecret) {
+        if (prompt == null || prompt.trim().isEmpty()) return "";
+        String base = (bridgeUrl == null || bridgeUrl.trim().isEmpty())
+                ? CloudServices.DEFAULT_CLOUDFLARE_BRIDGE_URL : bridgeUrl.trim().replaceAll("/+$", "");
+        String sec = (clientSecret == null || clientSecret.trim().isEmpty())
+                ? CloudServices.DEFAULT_BRIDGE_CLIENT_SECRET : clientSecret.trim();
+        HttpURLConnection conn = null;
+        try {
+            conn = (HttpURLConnection) new URL(base + "/ai/imagine").openConnection();
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(60000);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("User-Agent", "SourceHub/2.1.1");
+            conn.setRequestProperty(CloudServices.BRIDGE_CLIENT_HEADER, sec);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(buildImaginePayload(prompt).toString().getBytes(StandardCharsets.UTF_8));
+            }
+            int code = conn.getResponseCode();
+            if (code >= 200 && code < 300) {
+                StringBuilder sb = new StringBuilder();
+                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
+                    String line;
+                    while ((line = br.readLine()) != null) sb.append(line);
+                }
+                return parseImagineResponse(sb.toString());
+            }
+        } catch (Exception ignored) {
+        } finally {
+            if (conn != null) conn.disconnect();
+        }
+        return "";
+    }
+
+    public static JSONObject buildVoiceTurnPayload(String voiceOrBotName,
+                                                   String languageTag,
+                                                   String systemPrompt,
+                                                   List<Turn> history,
+                                                   String userPrompt) throws Exception {
+        String studioVoice = VoiceEngine.mapToStudioVoice(voiceOrBotName);
+        String langName = VoiceProsody.localeForTag(languageTag).getDisplayLanguage(Locale.US);
+        if (langName == null || langName.trim().isEmpty()) langName = "English";
+        JSONArray msgs = new JSONArray();
+        if (history != null) {
+            int start = Math.max(0, history.size() - 8);
+            for (int i = start; i < history.size(); i++) {
+                Turn t = history.get(i);
+                msgs.put(new JSONObject().put("role", t.role).put("content", t.content));
+            }
+        }
+        if (userPrompt != null && !userPrompt.trim().isEmpty()) {
+            msgs.put(new JSONObject().put("role", "user").put("content", userPrompt.trim()));
+        }
+        return new JSONObject()
+                .put("model", "openai/gpt-audio")
+                .put("voice", studioVoice)
+                .put("language", langName)
+                .put("systemPrompt", systemPrompt == null ? "" : systemPrompt)
+                .put("messages", msgs);
+    }
+
+    public static VoiceTurnResult parseVoiceTurnResponse(String jsonStr) {
+        if (jsonStr == null || jsonStr.trim().isEmpty()) {
+            return new VoiceTurnResult(false, "", "", "mp3", "coral", "", "", "Empty response");
+        }
+        try {
+            JSONObject o = new JSONObject(jsonStr);
+            boolean ok = o.optBoolean("ok", false);
+            return new VoiceTurnResult(
+                    ok,
+                    o.optString("transcript", ""),
+                    o.optString("audioBase64", ""),
+                    o.optString("format", "mp3"),
+                    o.optString("voice", "coral"),
+                    o.optString("model", ""),
+                    o.optString("engine", ""),
+                    o.optString("error", ""));
+        } catch (Exception e) {
+            return new VoiceTurnResult(false, "", "", "mp3", "coral", "", "", e.getMessage());
+        }
+    }
+
+    public VoiceTurnResult requestVoiceTurn(Config cfg,
+                                            String userPrompt,
+                                            String voiceName,
+                                            String languageTag,
+                                            String systemPrompt) {
+        if (cfg == null || !cfg.hasCloudBridge()) {
+            return new VoiceTurnResult(false, "", "", "mp3", VoiceEngine.mapToStudioVoice(voiceName), "", "", "Cloud bridge not configured");
+        }
+        cancelled.set(false);
+        HttpURLConnection conn = null;
+        try {
+            JSONObject payload = buildVoiceTurnPayload(voiceName, languageTag, systemPrompt, getHistorySnapshot(), userPrompt);
+            conn = (HttpURLConnection) new URL(cfg.bridgeUrl + "/ai/voice-turn").openConnection();
+            activeConnection.set(conn);
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(8000);
+            conn.setReadTimeout(45000);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("User-Agent", "SourceHub/2.1.1");
+            conn.setRequestProperty(CloudServices.BRIDGE_CLIENT_HEADER, cfg.bridgeClientSecret);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            int code = conn.getResponseCode();
+            if (cancelled.get()) {
+                return new VoiceTurnResult(false, "", "", "mp3", VoiceEngine.mapToStudioVoice(voiceName), "", "", "Cancelled");
+            }
+            StringBuilder sb = new StringBuilder();
+            try (BufferedReader br = new BufferedReader(new InputStreamReader(
+                    code >= 200 && code < 300 ? conn.getInputStream() : conn.getErrorStream(), StandardCharsets.UTF_8))) {
+                String line;
+                while ((line = br.readLine()) != null) sb.append(line);
+            }
+            VoiceTurnResult res = parseVoiceTurnResponse(sb.toString());
+            if (res.ok && !res.transcript.isEmpty() && !cancelled.get()) {
+                synchronized (this) {
+                    history.add(new Turn("user", userPrompt));
+                    history.add(new Turn("assistant", res.transcript));
+                    while (history.size() > MAX_HISTORY_TURNS * 2) history.remove(0);
+                }
+            }
+            return res;
+        } catch (Exception e) {
+            return new VoiceTurnResult(false, "", "", "mp3", VoiceEngine.mapToStudioVoice(voiceName), "", "", e.getMessage());
+        } finally {
+            activeConnection.compareAndSet(conn, null);
+            if (conn != null) conn.disconnect();
+        }
+    }
+
     public static String extractImageQuery(String text) {
         if (text == null) return "";
         Matcher m = Pattern.compile("(?i)(?:give me|show me|find|generate|create|draw)\\s+(?:a\\s+|an\\s+)?(?:picture|image|photo|illustration)\\s+(?:of\\s+)?([^.!?;\\n]{2,80})").matcher(text);
@@ -771,6 +1016,9 @@ public final class LiveReasoningEngine {
         public String streamCloud(Config cfg, String systemPrompt, List<Turn> history, String userPrompt,
                                   List<ChatAttachment> attachments, AtomicBoolean cancelled,
                                   SentenceChunker chunker, ReasoningCallback cb) throws Exception {
+            if (cfg.usesCloudBridge()) {
+                return streamOpenAiCompatible(cfg, systemPrompt, history, userPrompt, attachments, cancelled, chunker, cb);
+            }
             switch (cfg.cloudProvider) {
                 case ANTHROPIC:
                     return streamAnthropic(cfg, systemPrompt, history, userPrompt, attachments, cancelled, chunker, cb);
@@ -786,8 +1034,10 @@ public final class LiveReasoningEngine {
         private String streamOpenAiCompatible(Config cfg, String systemPrompt, List<Turn> history, String userPrompt,
                                               List<ChatAttachment> attachments, AtomicBoolean cancelled,
                                               SentenceChunker chunker, ReasoningCallback cb) throws Exception {
-            String endpoint = (cfg.cloudProvider == CloudProvider.OPENAI && !cfg.customOpenAiBaseUrl.isEmpty())
-                    ? cfg.customOpenAiBaseUrl : cfg.cloudProvider.defaultEndpoint;
+            String endpoint = cfg.usesCloudBridge()
+                    ? (cfg.bridgeUrl + "/ai/chat")
+                    : ((cfg.cloudProvider == CloudProvider.OPENAI && !cfg.customOpenAiBaseUrl.isEmpty())
+                        ? cfg.customOpenAiBaseUrl : cfg.cloudProvider.defaultEndpoint);
             JSONArray msgs = new JSONArray();
             msgs.put(new JSONObject().put("role", "system").put("content", systemPrompt));
             for (Turn t : history) {
@@ -819,9 +1069,14 @@ public final class LiveReasoningEngine {
             conn.setReadTimeout(45000);
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json");
-            conn.setRequestProperty("Authorization", "Bearer " + cfg.cloudApiKey);
-            if (cfg.cloudProvider == CloudProvider.OPENROUTER) {
-                conn.setRequestProperty("X-Title", "SourceHub");
+            conn.setRequestProperty("User-Agent", "SourceHub/2.1.1");
+            if (cfg.usesCloudBridge()) {
+                conn.setRequestProperty(CloudServices.BRIDGE_CLIENT_HEADER, cfg.bridgeClientSecret);
+            } else {
+                conn.setRequestProperty("Authorization", "Bearer " + cfg.cloudApiKey);
+                if (cfg.cloudProvider == CloudProvider.OPENROUTER) {
+                    conn.setRequestProperty("X-Title", "SourceHub");
+                }
             }
             try (OutputStream os = conn.getOutputStream()) {
                 os.write(payload.toString().getBytes(StandardCharsets.UTF_8));

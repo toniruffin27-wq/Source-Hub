@@ -13,11 +13,11 @@ on:
         default: ""
         type: string
       task:
-        description: Autonomous task instruction to run in Ubuntu cloud
+        description: Autonomous task instruction or video prompt to run in Ubuntu cloud
         required: true
         type: string
       mode:
-        description: Execution mode (autonomous, research, coding, monitor)
+        description: Execution mode (autonomous, research, coding, monitor, video)
         required: false
         default: autonomous
         type: string
@@ -30,21 +30,141 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Install Video & Audio Tools (when mode is video)
+        if: ${{ inputs.mode == 'video' }}
+        run: |
+          set -euo pipefail
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq ffmpeg espeak-ng python3-pil
+          pip install --quiet edge-tts || true
+
       - name: Execute Always-On Cloud Job
         env:
           JOB_ID: ${{ inputs.job_id }}
           TASK: ${{ inputs.task }}
           MODE: ${{ inputs.mode }}
           RUN_ID: ${{ github.run_id }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -euo pipefail
-          mkdir -p cloud/jobs
+          mkdir -p cloud/jobs cloud/videos
           JID="${JOB_ID:-sh-${RUN_ID}}"
           TS="$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
-          python3 - "$JID" "$TASK" "$MODE" "$RUN_ID" "$TS" <<'PY'
+          VIDEO_URL=""
+
+          if [ "${MODE}" = "video" ]; then
+            MP4_PATH="cloud/videos/${JID}.mp4"
+            NAR_PATH="cloud/videos/${JID}_nar.mp3"
+            WAV_PATH="cloud/videos/${JID}_nar.wav"
+            FRAME_DIR="cloud/videos/frames_${JID}"
+            mkdir -p "${FRAME_DIR}"
+
+            # 1. Synthesize natural narration audio (edge-tts primary, espeak-ng fallback)
+            if command -v edge-tts >/dev/null 2>&1; then
+              edge-tts --voice en-US-AvaNeural --text "${TASK}" --write-media "${NAR_PATH}" || true
+            fi
+            if [ ! -s "${NAR_PATH}" ]; then
+              espeak-ng -s 150 -p 48 -w "${WAV_PATH}" "${TASK}"
+              ffmpeg -y -i "${WAV_PATH}" -c:a libmp3lame -q:a 4 "${NAR_PATH}" >/dev/null 2>&1
+            fi
+
+            # 2. Render crisp 1280x720 animated cinematic frames in Kate's v7 warm gold-to-peach palette
+            python3 - "${TASK}" "${FRAME_DIR}" <<'PY'
+          import math, os, sys, textwrap
+          from PIL import Image, ImageDraw, ImageFont
+
+          prompt, out_dir = sys.argv[1], sys.argv[2]
+          w, h = 1280, 720
+          fps = 24
+          dur_sec = 8
+          total = fps * dur_sec
+
+          stops = [
+              (0xD6, 0xB8, 0x74),
+              (0xDF, 0xC6, 0x8E),
+              (0xE7, 0xBF, 0x9C),
+              (0xDC, 0x9E, 0x74),
+              (0xC9, 0x7B, 0x50),
+              (0xAE, 0x5B, 0x35),
+          ]
+          def lerp_grad(y_frac):
+              idx = y_frac * (len(stops) - 1)
+              i0 = min(int(idx), len(stops) - 2)
+              f = idx - i0
+              c0, c1 = stops[i0], stops[i0 + 1]
+              return (
+                  int(c0[0] + (c1[0] - c0[0]) * f),
+                  int(c0[1] + (c1[1] - c0[1]) * f),
+                  int(c0[2] + (c1[2] - c0[2]) * f),
+              )
+
+          base_img = Image.new("RGB", (w, h))
+          px = base_img.load()
+          for y in range(h):
+              col = lerp_grad(y / float(h - 1))
+              for x in range(w):
+                  px[x, y] = col
+
+          try:
+              font_title = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf", 44)
+              font_sub = ImageFont.truetype("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf", 28)
+          except Exception:
+              font_title = ImageFont.load_default()
+              font_sub = ImageFont.load_default()
+
+          lines = textwrap.wrap(prompt.strip(), width=38)[:4]
+          for i in range(total):
+              t = i / float(fps)
+              img = base_img.copy()
+              d = ImageDraw.Draw(img, "RGBA")
+              cx, cy = w // 2, h // 2
+              # Subtle shimmering sacred geometry rings
+              for r_idx in range(6):
+                  ang = (r_idx * math.pi / 3.0) + t * 0.25
+                  ox = cx + int(math.cos(ang) * 140)
+                  oy = cy + int(math.sin(ang) * 140)
+                  d.ellipse([ox - 140, oy - 140, ox + 140, oy + 140], outline=(125, 85, 18, 95), width=2)
+              d.ellipse([cx - 210, cy - 210, cx + 210, cy + 210], outline=(226, 190, 98, 140), width=3)
+              # Warm frosted card for scene title
+              card_y0 = h // 2 - 110
+              card_y1 = h // 2 + 120
+              d.rounded_rectangle([140, card_y0, w - 140, card_y1], radius=28, fill=(28, 19, 13, 175), outline=(226, 190, 98, 210), width=3)
+              d.text((190, card_y0 + 26), "SOURCEHUB STUDIO VIDEO", fill=(226, 190, 98, 255), font=font_sub)
+              yy = card_y0 + 78
+              for ln in lines:
+                  d.text((190, yy), ln, fill=(255, 248, 236, 255), font=font_title)
+                  yy += 48
+              img.save(os.path.join(out_dir, f"frame_{i:04d}.png"))
+          PY
+
+            # 3. Mux animated frames + spoken narration + gentle warm harmonic soundbed into playable MP4
+            ffmpeg -y \
+              -framerate 24 -i "${FRAME_DIR}/frame_%04d.png" \
+              -i "${NAR_PATH}" \
+              -f lavfi -i "sine=frequency=216:duration=8,volume=0.04" \
+              -filter_complex "[1:a]apad=whole_dur=8[nar];[nar][2:a]amix=inputs=2:duration=first:dropout_transition=2[aout]" \
+              -map 0:v:0 -map "[aout]" \
+              -c:v libx264 -pix_fmt yuv420p -movflags +faststart \
+              -c:a aac -ar 44100 -ac 2 -b:a 128k -t 8 \
+              "${MP4_PATH}" >/dev/null 2>&1
+
+            ffprobe -v error -show_entries stream=codec_type -of default=noprint_wrappers=1 "${MP4_PATH}"
+
+            # 4. Publish direct downloadable MP4 asset via GitHub Release
+            TAG="cloud-video-${JID}"
+            gh release create "${TAG}" "${MP4_PATH}" --title "SourceHub Video ${JID}" --notes "Generated video with sound for prompt: ${TASK}" || true
+            VIDEO_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${JID}.mp4"
+            rm -rf "${FRAME_DIR}" "${NAR_PATH}" "${WAV_PATH}" "${MP4_PATH}"
+          fi
+
+          python3 - "$JID" "$TASK" "$MODE" "$RUN_ID" "$TS" "$VIDEO_URL" <<'PY'
           import json, os, sys, urllib.request
-          jid, task, mode, run_id, ts = sys.argv[1:6]
-          summary = f"Always-on cloud job {jid} ({mode}) completed on Ubuntu runner (run {run_id}) at {ts}. Task: {task}"
+          jid, task, mode, run_id, ts, video_url = sys.argv[1:7]
+          if mode == "video" and video_url:
+              summary = f"Video with sound ready ({jid}): {task}\n{video_url}"
+          else:
+              summary = f"Always-on cloud job {jid} ({mode}) completed on Ubuntu runner (run {run_id}) at {ts}. Task: {task}"
           result = {
               "job_id": jid,
               "run_id": run_id,
@@ -52,6 +172,7 @@ jobs:
               "task": task,
               "status": "completed",
               "completed_at_utc": ts,
+              "video_url": video_url,
               "summary": summary,
           }
           with open(f"cloud/jobs/{jid}.json", "w", encoding="utf-8") as f:
@@ -62,7 +183,7 @@ jobs:
               req = urllib.request.Request(
                   "https://sourcehub-bridge.sourcehub-kate.workers.dev/webhooks",
                   data=json.dumps(result).encode("utf-8"),
-                  headers={"Content-Type": "application/json", "User-Agent": "SourceHub-Cloud/2.1.0"},
+                  headers={"Content-Type": "application/json", "User-Agent": "SourceHub-Cloud/2.1.1"},
                   method="POST",
               )
               urllib.request.urlopen(req, timeout=8).read()

@@ -37,6 +37,7 @@ import android.widget.ScrollView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
+import android.widget.VideoView;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
@@ -256,6 +257,7 @@ public class NativeActivity extends Activity {
             }
         });
         voiceEngine.setNeuralLibrary(neuralVoiceLibrary);
+        voiceEngine.setOnBargeInCancelHook(() -> liveReasoning.cancelActiveStream());
         voiceEngine.applyBotSettings(activeBotConfig);
         voiceEngine.setMode(activeMode);
 
@@ -285,16 +287,13 @@ public class NativeActivity extends Activity {
             syncCallBarControls();
         }
         bg.submit(() -> {
-            String tok = getGitHubToken();
-            if (!tok.isEmpty()) {
-                List<CloudServices.AlwaysOnCloudJob> done = cloudServices.syncCompletedCloudJobs(tok);
-                if (!done.isEmpty()) {
-                    for (CloudServices.AlwaysOnCloudJob j : done) {
-                        transcriptStore.append(activeBotId, false, activeBotConfig.displayName,
-                                "Cloud job completed (" + j.jobId + "): " + j.resultSummary, "", Collections.emptyList(), "");
-                    }
-                    runOnUiThread(this::renderChatTranscriptFromStore);
+            List<CloudServices.AlwaysOnCloudJob> done = cloudServices.syncCompletedCloudJobs(getGitHubToken());
+            if (!done.isEmpty()) {
+                for (CloudServices.AlwaysOnCloudJob j : done) {
+                    transcriptStore.append(activeBotId, false, activeBotConfig.displayName,
+                            "Cloud job completed (" + j.jobId + "): " + j.resultSummary, "", Collections.emptyList(), "");
                 }
+                runOnUiThread(this::renderChatTranscriptFromStore);
             }
         });
     }
@@ -1280,6 +1279,12 @@ public class NativeActivity extends Activity {
                 addInlineImageToContainer(block, msg.imageUrlOrUri);
             }
 
+            // Inline playable video card for .mp4 links
+            String videoUrl = LiveReasoningEngine.extractVideoUrl(msg.text);
+            if (!videoUrl.isEmpty()) {
+                addInlineVideoCardToContainer(block, videoUrl);
+            }
+
             // Optional reasoning & judgment trace
             if (prefs.getBoolean("show_reasoning_trace", false) && !msg.trace.isEmpty()) {
                 TextView tr = new TextView(this);
@@ -1319,13 +1324,57 @@ public class NativeActivity extends Activity {
         });
     }
 
+    private void addInlineVideoCardToContainer(LinearLayout parent, String videoUrl) {
+        LinearLayout vCard = new LinearLayout(this);
+        vCard.setOrientation(LinearLayout.VERTICAL);
+        vCard.setBackground(LuxeUi.cardBg(this, theme));
+        vCard.setPadding(LuxeUi.dp(this, 10), LuxeUi.dp(this, 10), LuxeUi.dp(this, 10), LuxeUi.dp(this, 10));
+        LinearLayout.LayoutParams vLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        vLp.topMargin = LuxeUi.dp(this, 10);
+
+        TextView vTitle = new TextView(this);
+        vTitle.setText("SourceHub Studio Video (with Sound)");
+        vTitle.setTextColor(theme.accentGold);
+        vTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        vTitle.setPadding(0, 0, 0, LuxeUi.dp(this, 6));
+        vCard.addView(vTitle);
+
+        VideoView vv = new VideoView(this);
+        LinearLayout.LayoutParams vvLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, LuxeUi.dp(this, 210));
+        vv.setLayoutParams(vvLp);
+        vv.setVideoURI(Uri.parse(videoUrl));
+        vCard.addView(vv);
+
+        Button playBtn = LuxeUi.goldButton(this, theme, "Play Video", true, v -> {
+            if (vv.isPlaying()) {
+                vv.pause();
+            } else {
+                vv.start();
+            }
+        });
+        Button openBtn = LuxeUi.goldButton(this, theme, "Open Fullscreen", false, v -> openUrlInApp(videoUrl));
+        LinearLayout controls = LuxeUi.buttonRow(this, playBtn, openBtn);
+        LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cLp.topMargin = LuxeUi.dp(this, 8);
+        vCard.addView(controls, cLp);
+
+        parent.addView(vCard, vLp);
+    }
+
     private Bitmap loadBitmapFromUriOrUrl(String uriOrUrl) {
         try {
-            if (uriOrUrl.startsWith("http://") || uriOrUrl.startsWith("https://")) {
+            if (uriOrUrl.startsWith("data:image/") && uriOrUrl.contains(",")) {
+                String b64 = uriOrUrl.substring(uriOrUrl.indexOf(',') + 1);
+                byte[] decoded = Base64.decode(b64, Base64.DEFAULT);
+                return BitmapFactory.decodeByteArray(decoded, 0, decoded.length);
+            } else if (uriOrUrl.startsWith("http://") || uriOrUrl.startsWith("https://")) {
                 HttpURLConnection conn = (HttpURLConnection) new URL(uriOrUrl).openConnection();
                 conn.setConnectTimeout(6000);
                 conn.setReadTimeout(10000);
-                conn.setRequestProperty("User-Agent", "SourceHub/2.1.0");
+                conn.setRequestProperty("User-Agent", "SourceHub/2.1.1");
                 try (InputStream is = conn.getInputStream()) {
                     return BitmapFactory.decodeStream(is);
                 } finally {
@@ -1529,13 +1578,48 @@ public class NativeActivity extends Activity {
 
         bg.submit(() -> {
             LiveReasoningEngine.Config cfg = buildReasoningConfig();
+            boolean hasGitHubAccess = new GitHubCodingClient(getGitHubToken()).hasToken();
             ExecutiveJudgmentEngine.ContextSnapshot ctxSnap = new ExecutiveJudgmentEngine.ContextSnapshot(
-                    !getGitHubToken().isEmpty(),
-                    cfg.hasCloudKey(),
+                    hasGitHubAccess,
+                    cfg.hasAnyCloudAccess(),
                     !cloudServices.getEndpointUrl(CloudServices.KEY_TELEPHONY_URL).isEmpty(),
                     !cloudServices.getEndpointUrl(CloudServices.KEY_EMAIL_WEBHOOK_URL).isEmpty(),
                     false,
                     activeBotConfig.displayName);
+
+            // Primary Studio Voice Turn via /ai/voice-turn (openai/gpt-audio -> studio MP3) for conversational live voice turns
+            boolean wantsMediaTool = !LiveReasoningEngine.extractImageQuery(text.trim()).isEmpty()
+                    || !LiveReasoningEngine.extractVideoPrompt(text.trim()).isEmpty();
+            if (fromKateVoice && !wantsMediaTool && attachedNow.isEmpty() && cfg.hasCloudBridge()
+                    && (cfg.mode == LiveReasoningEngine.ProviderMode.AUTO || cfg.mode == LiveReasoningEngine.ProviderMode.CLOUD_FRONTIER)) {
+                runOnUiThread(() -> {
+                    if (topBotStatus != null) topBotStatus.setText("Studio Voice • Connecting");
+                });
+                String sysPrompt = "You are " + activeBotConfig.displayName
+                        + ", Kate's warm, sharp SourceHub executive voice teammate. Speak naturally and concisely with zero markdown.";
+                LiveReasoningEngine.VoiceTurnResult vtr = liveReasoning.requestVoiceTurn(
+                        cfg, text.trim(), activeBotConfig.voiceName, activeBotConfig.languageTag, sysPrompt);
+                if (vtr.ok && !vtr.transcript.isEmpty() && !liveReasoning.isCancelled()) {
+                    runOnUiThread(() -> {
+                        transcriptStore.append(activeBotId, false, activeBotConfig.displayName,
+                                vtr.transcript, "", Collections.emptyList(), "Studio Voice (" + vtr.model + " / " + vtr.voice + ")");
+                        threadStore.appendMessage(EcosystemPins.SOURCEHUB, "assistant", vtr.transcript);
+                        finishLiveStreamingBubble();
+                        if (topBotStatus != null) topBotStatus.setText("Speaking • Studio Voice");
+                        renderChatTranscriptFromStore();
+                    });
+                    if (!vtr.audioBase64.isEmpty()) {
+                        voiceEngine.playStudioAudioBase64(vtr.audioBase64, null, () -> runOnUiThread(() -> {
+                            if (topBotStatus != null) {
+                                topBotStatus.setText(voiceEngine.isRunning() ? (voiceEngine.isMuted() ? "Muted" : "Live Call") : "Ready");
+                            }
+                        }));
+                    } else {
+                        voiceEngine.speakStreamingChunk(vtr.transcript, true);
+                    }
+                    return;
+                }
+            }
 
             final boolean[] firstChunk = {true};
             LiveReasoningEngine.ReasoningResult result = liveReasoning.reasonAndRespond(
@@ -1666,7 +1750,14 @@ public class NativeActivity extends Activity {
             }
             case "generate_image": {
                 String q = args != null ? args.optString("query", req) : req;
-                return LiveReasoningEngine.fetchPublicImageUrl(q);
+                String bridgeUrl = cloudServices.getEndpointUrl(CloudServices.KEY_EMAIL_WEBHOOK_URL);
+                String studioImg = LiveReasoningEngine.generateBridgeImage(q, bridgeUrl, CloudServices.DEFAULT_BRIDGE_CLIENT_SECRET);
+                return !studioImg.isEmpty() ? studioImg : LiveReasoningEngine.fetchPublicImageUrl(q);
+            }
+            case "generate_video": {
+                String prompt = args != null ? args.optString("prompt", req) : req;
+                CloudServices.AlwaysOnCloudJob job = cloudServices.dispatchVideoGenerationJob(prompt, ghToken);
+                return "Video with sound queued in Always-On Cloud (" + job.jobId + "): " + job.resultSummary;
             }
             case "self_heal_repo": {
                 String repo = args != null ? args.optString("repo", SelfHealingEngine.resolveRepo(req)) : SelfHealingEngine.resolveRepo(req);
@@ -1749,8 +1840,10 @@ public class NativeActivity extends Activity {
         brainCard.addView(LuxeUi.heading(this, theme, "Live Reasoning Engine & Provider Brain"));
         String curMode = prefs.getString("reasoning_mode", "AUTO");
         String curProv = prefs.getString("cloud_provider", "OPENROUTER");
-        TextView brainStatus = LuxeUi.body(this, theme, "Mode: " + curMode + " • Cloud Provider: " + curProv
-                + " • Local Ollama: " + activeOllamaModel + " @ " + ollamaUrl());
+        TextView brainStatus = LuxeUi.body(this, theme,
+                "Connected automatically via SourceHub Cloud Bridge (no pasting needed)\n"
+                + "Mode: " + curMode + " • Studio Voice: openai/gpt-audio • Cloud Provider: " + curProv
+                + " • Local Ollama: " + activeOllamaModel);
         brainCard.addView(brainStatus);
 
         brainCard.addView(LuxeUi.subheading(this, theme, "Provider Routing Mode"));
@@ -1771,7 +1864,7 @@ public class NativeActivity extends Activity {
         modelOverride.setText(prefs.getString("cloud_model_override", ""));
         brainCard.addView(modelOverride);
 
-        EditText apiKeyField = LuxeUi.field(this, theme, "Paste " + curProv + " API key (saved encrypted in Vault)");
+        EditText apiKeyField = LuxeUi.field(this, theme, "Optional: override " + curProv + " API key (not needed — Cloud Bridge active)");
         apiKeyField.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
         brainCard.addView(apiKeyField);
 
@@ -2051,7 +2144,7 @@ public class NativeActivity extends Activity {
     }
 
     private String formatVault(List<VaultStore.VaultEntry> items) {
-        if (items.isEmpty()) return "Vault empty (save your GitHub token with label 'GitHub' to enable live repo creation & builds).";
+        if (items.isEmpty()) return "Connected automatically via SourceHub Cloud Bridge (no pasting needed). Optional custom keys can still be saved here.";
         StringBuilder sb = new StringBuilder();
         for (VaultStore.VaultEntry e : items) sb.append(e.redactedDisplay()).append("\n");
         return sb.toString().trim();

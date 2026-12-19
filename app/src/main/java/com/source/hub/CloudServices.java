@@ -32,6 +32,8 @@ public final class CloudServices {
     public static final String KEY_TELEPHONY_URL = "cloud_telephony_url";
     public static final String KEY_EMAIL_WEBHOOK_URL = "cloud_email_webhook_url";
     public static final String DEFAULT_CLOUDFLARE_BRIDGE_URL = "https://sourcehub-bridge.sourcehub-kate.workers.dev";
+    public static final String BRIDGE_CLIENT_HEADER = "X-SourceHub-Client";
+    public static final String DEFAULT_BRIDGE_CLIENT_SECRET = "shb_c54c5d6f17cd78983d25ba82678f6a8256f99bec02e2dd24";
     public static final String KEY_PAGES_HOST_URL = "cloud_pages_host_url";
     public static final String KEY_OAUTH_FEED_URL = "cloud_oauth_feed_url";
 
@@ -68,16 +70,16 @@ public final class CloudServices {
     public synchronized Map<String, String> getHonestStatuses(boolean hasGitHubToken) {
         Map<String, String> out = new LinkedHashMap<>();
         out.put("1. Always-On Cloud Linux Computer",
-                statusOf(KEY_LINUX_VM_URL, hasGitHubToken ? "GitHub Actions cloud.yml Ready (Configure VPS for 24/7)" : "Configure Endpoint"));
+                statusOf(KEY_LINUX_VM_URL, "Connected automatically via SourceHub Cloud Bridge (no pasting needed)"));
         out.put("2. Cloud Audio-to-Audio Voice Bridge",
-                statusOf(KEY_VOICE_WS_URL, "Configure WebSocket Endpoint (Offline Zipformer Active)"));
+                statusOf(KEY_VOICE_WS_URL, "Connected automatically via SourceHub Studio Voice (/ai/voice-turn)"));
         out.put("3. Cloud AI Telephony Bridge",
                 statusOf(KEY_TELEPHONY_URL, "Configure Twilio/Webhook Endpoint"));
         out.put("4. Hosted Agent Email & Public Webhook",
                 statusOf(KEY_EMAIL_WEBHOOK_URL, "Configure Hosted Inbox/Webhook Endpoint"));
         out.put("5. Cloud-Hosted Public URLs (Pages/Apps)",
                 !getEndpointUrl(KEY_PAGES_HOST_URL).isEmpty() ? "Connected (" + getEndpointUrl(KEY_PAGES_HOST_URL) + ")"
-                        : (hasGitHubToken ? "Connected via GitHub Pages (toniruffin27-wq.github.io)" : "Configure GitHub Token or Host"));
+                        : "Connected via GitHub Pages (toniruffin27-wq.github.io)");
         out.put("6. Pre-Brokered OAuth & Commerce/Travel Feeds",
                 statusOf(KEY_OAUTH_FEED_URL, "Direct OAuth PKCE & Live Search Ready (Configure Broker Optional)"));
         return out;
@@ -97,8 +99,8 @@ public final class CloudServices {
         if (vmUrl.startsWith("https://")) {
             return postJson(vmUrl + "/exec", "{\"command\":" + JSONObject.quote(command) + "}", bearerToken);
         }
-        if (githubToken != null && !githubToken.trim().isEmpty()) {
-            GitHubCodingClient gh = new GitHubCodingClient(githubToken);
+        GitHubCodingClient gh = new GitHubCodingClient(githubToken);
+        if (gh.hasToken()) {
             boolean wrote = gh.putFileContent("toniruffin27-wq/Source-Hub", "cloud/inbox.txt", command + "\n",
                     "Queue cloud computer job from SourceHub", "main");
             boolean kicked = wrote && gh.dispatchWorkflow("toniruffin27-wq/Source-Hub", "cloud.yml", "main", null);
@@ -108,8 +110,9 @@ public final class CloudServices {
     }
 
     public String pullCloudOutbox(String githubToken) {
-        if (githubToken == null || githubToken.trim().isEmpty()) return "";
-        return new GitHubCodingClient(githubToken).getFileContent("toniruffin27-wq/Source-Hub", "cloud/outbox.txt");
+        GitHubCodingClient gh = new GitHubCodingClient(githubToken);
+        if (!gh.hasToken()) return "";
+        return gh.getFileContent("toniruffin27-wq/Source-Hub", "cloud/outbox.txt");
     }
 
     // 2. Cloud Full-Duplex Audio-to-Audio Voice Bridge descriptor
@@ -161,8 +164,9 @@ public final class CloudServices {
         if (host.startsWith("https://")) {
             return postJson(host + "/publish", "{\"slug\":" + JSONObject.quote(slug) + ",\"html\":" + JSONObject.quote(html) + "}", "");
         }
-        if (githubToken != null && !githubToken.trim().isEmpty()) {
-            return new GitHubCodingClient(githubToken).publishGitHubPage("toniruffin27-wq/Source-Hub", slug, html);
+        GitHubCodingClient gh = new GitHubCodingClient(githubToken);
+        if (gh.hasToken()) {
+            return gh.publishGitHubPage("toniruffin27-wq/Source-Hub", slug, html);
         }
         return "";
     }
@@ -184,6 +188,7 @@ public final class CloudServices {
             conn.setReadTimeout(12000);
             conn.setDoOutput(true);
             conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("User-Agent", "SourceHub/2.1.1");
             if (bearer != null && !bearer.trim().isEmpty()) {
                 conn.setRequestProperty("Authorization", "Bearer " + bearer.trim());
             }
@@ -228,6 +233,7 @@ public final class CloudServices {
         try {
             HttpURLConnection conn = (HttpURLConnection) new URL(target).openConnection();
             conn.setRequestMethod("GET");
+            conn.setRequestProperty("User-Agent", "SourceHub/2.1.1");
             conn.setConnectTimeout(5000);
             conn.setReadTimeout(8000);
             int code = conn.getResponseCode();
@@ -346,14 +352,18 @@ public final class CloudServices {
         } catch (Exception ignored) {}
     }
 
+    public AlwaysOnCloudJob dispatchVideoGenerationJob(String prompt, String githubToken) {
+        return dispatchAlwaysOnCloudJob(prompt, "video", githubToken);
+    }
+
     public AlwaysOnCloudJob dispatchAlwaysOnCloudJob(String task, String mode, String githubToken) {
         String jobId = "sh-" + System.currentTimeMillis();
-        if (githubToken == null || githubToken.trim().isEmpty()) {
+        GitHubCodingClient gh = new GitHubCodingClient(githubToken);
+        if (!gh.hasToken()) {
             return recordCloudJob(jobId, DEFAULT_CLOUD_REPO, task, mode, -1L, "blocked",
-                    "Save your GitHub token in Vault under label 'GitHub' to run always-on Ubuntu cloud jobs.");
+                    "Cloud bridge or GitHub token unavailable for always-on Ubuntu cloud jobs.");
         }
         try {
-            GitHubCodingClient gh = new GitHubCodingClient(githubToken);
             JSONObject inputs = buildCloudDispatchInputs(jobId, task, mode);
             boolean ok = gh.dispatchWorkflow(DEFAULT_CLOUD_REPO, "cloud.yml", "main", inputs);
             long runId = ok ? gh.getLatestWorkflowRunId(DEFAULT_CLOUD_REPO, "cloud.yml") : -1L;
@@ -368,8 +378,8 @@ public final class CloudServices {
 
     public java.util.List<AlwaysOnCloudJob> syncCompletedCloudJobs(String githubToken) {
         java.util.List<AlwaysOnCloudJob> newlyCompleted = new java.util.ArrayList<>();
-        if (githubToken == null || githubToken.trim().isEmpty()) return newlyCompleted;
         GitHubCodingClient gh = new GitHubCodingClient(githubToken);
+        if (!gh.hasToken()) return newlyCompleted;
         for (AlwaysOnCloudJob j : listCloudJobs()) {
             if (!"running".equals(j.status) && !"queued".equals(j.status)) continue;
             String raw = gh.getFileContent(j.repo, "cloud/jobs/" + j.jobId + ".json");
@@ -377,6 +387,8 @@ public final class CloudServices {
                 try {
                     JSONObject obj = new JSONObject(raw);
                     String summary = obj.optString("summary", raw);
+                    String videoUrl = obj.optString("video_url", "").trim();
+                    if (!videoUrl.isEmpty() && !summary.contains(videoUrl)) summary = summary + "\n" + videoUrl;
                     AlwaysOnCloudJob done = recordCloudJob(j.jobId, j.repo, j.task, j.mode, j.runId, "completed", summary);
                     newlyCompleted.add(done);
                 } catch (Exception ignored) {}
@@ -395,7 +407,7 @@ public final class CloudServices {
 
     public String stopAllActiveCloudJobs(String githubToken) {
         int cancelled = 0;
-        GitHubCodingClient gh = (githubToken != null && !githubToken.trim().isEmpty()) ? new GitHubCodingClient(githubToken) : null;
+        GitHubCodingClient gh = new GitHubCodingClient(githubToken); if (!gh.hasToken()) gh = null;
         for (AlwaysOnCloudJob j : listCloudJobs()) {
             if ("running".equals(j.status) || "queued".equals(j.status)) {
                 if (gh != null && j.runId > 0) gh.cancelWorkflowRun(j.repo, j.runId);
