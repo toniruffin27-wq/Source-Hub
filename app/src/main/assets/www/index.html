@@ -4,6 +4,7 @@
 <meta charset="utf-8"/>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover"/>
 <title>Source Hub</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,500;0,600;1,500&family=Italianno&display=swap"/>
 <style>
   :root { --ink:#F2F2F2; --silver:#D8D8D8; --silver-2:#FFFFFF; --line:#BDBDBD; --black:#000000; --panel:#0A0A0A; --me:#D0D0D0; --hub:#1A1A1A; --sky:#000000; --dusk:#101010; --me-ink:#111111; --hub-ink:#F7F7F7; }
   * { box-sizing:border-box; }
@@ -77,6 +78,33 @@
   .field { width:100%; min-height:48px; padding:.55rem .9rem; margin-top:.4rem; }
   .act { min-height:46px; }
   ::placeholder { color:transparent; opacity:0; }
+
+  /* Great Source look. Tokens: FBF7EE D4AF37 E60A1220 E6BE68 F4E4C1 Cormorant Italianno plasma */
+  html, body { background:#FBF7EE !important; color:#2A1A04 !important; font-family:"Cormorant Garamond", Georgia, serif !important; }
+  body { padding-top:7px; }
+  body::before { content:""; position:fixed; left:0; right:0; top:0; height:7px; z-index:80; background:#7EB6D9; }
+  .app, .lock { background:#FBF7EE !important; box-shadow:none !important; color:#2A1A04; }
+  header, .pills, .dock { background:#FBF7EE !important; color:#2A1A04 !important; border-color:#E6BE68 !important; }
+  .brand { font-family:Italianno, cursive !important; font-style:normal !important; color:#2A1A04 !important; font-size:2.6rem !important; letter-spacing:.02em !important; }
+  button, .icons button, .pill, .mini, .send, .past, .act, .pad button {
+    color:#2A1A04 !important;
+    border:1.4px solid #E6BE68 !important;
+    border-radius:22px !important;
+    background-color:#E6BE68 !important;
+    background-image:linear-gradient(180deg,#FFF2B2 0%, #E6BE68 46%, #C89B3C 100%) !important;
+    background-size:auto !important;
+    box-shadow:0 0 0 2px rgba(200,155,60,.33), inset 0 1px 0 #FFF2B2 !important;
+  }
+  .gold { background:#E60A1220; background-color:#0A1220 !important; color:#F4E4C1 !important; border:1.4px solid #E6BE68 !important; border-radius:20px !important; }
+  .count, .gold div { color:#F4E4C1 !important; }
+  .ask, .field, textarea { background:#FBF7EE !important; color:#2A1A04 !important; border:1.4px solid #E6BE68 !important; }
+  .sheet { background:#FBF7EE !important; color:#2A1A04 !important; border-color:#E6BE68 !important; }
+  .bubble.hub, .log p.hub { background:#0A1220 !important; color:#F4E4C1 !important; border-color:#E6BE68 !important; }
+  .bubble.me, .log p.me { background:#F4E4C1 !important; color:#2A1A04 !important; }
+  .intro, h2, .sheet p { color:#2A1A04 !important; }
+  .geo, .mark, .flower, .dots, .sheet::before, .lock::before { display:none !important; }
+  #plasma { border:1.4px solid #E6BE68 !important; box-shadow:0 0 0 6px rgba(230,190,104,.28) !important; background:radial-gradient(circle at 40% 40%, #FFF2B2, #E6BE68 42%, #0A1220 70%) !important; }
+
 </style>
 </head>
 <body>
@@ -330,7 +358,7 @@ function contrast(hex) {
   const y = (((n >> 16) & 255) * 299 + ((n >> 8) & 255) * 587 + (n & 255) * 114) / 1000;
   return y > 150 ? "#1A1A1A" : "#FFFFFF";
 }
-const colorDefaults = { me:"#C8C8C8", hub:"#242424", sky:"#050505", dusk:"#141414" };
+const colorDefaults = { me:"#F4E4C1", hub:"#0A1220", sky:"#FBF7EE", dusk:"#E6BE68" };
 function savedColors() {
   try {
     const raw = JSON.parse(localStorage.getItem("sourceHubColors") || "");
