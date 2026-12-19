@@ -78,6 +78,13 @@ jobs:
           grep -q "Allow once" app/src/main/java/com/source/hub/NativeActivity.java
           grep -q "7EB6D9" app/src/main/java/com/source/hub/NativeActivity.java
           grep -q "api.duckduckgo.com" app/src/main/java/com/source/hub/NativeActivity.java
+          grep -q "chat.json" app/src/main/java/com/source/hub/NativeActivity.java
+          grep -q "Queue steps" app/src/main/java/com/source/hub/NativeActivity.java
+          grep -q "build-app.yml" app/src/main/java/com/source/hub/NativeActivity.java
+          grep -q "Search bar" app/src/main/java/com/source/hub/NativeActivity.java
+          grep -q "note|http|github|model|search" app/src/main/java/com/source/hub/HubJobs.java
+          test -s tools/build_one_screen.py
+          test -s .github/workflows/build-app.yml
           grep -q "127.0.0.1:11434" app/src/main/java/com/source/hub/HubStore.java
           grep -q "HubFileProvider" app/src/main/AndroidManifest.xml
           grep -q "REQUEST_INSTALL_PACKAGES" app/src/main/AndroidManifest.xml

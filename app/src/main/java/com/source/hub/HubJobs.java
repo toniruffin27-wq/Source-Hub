@@ -38,7 +38,7 @@ public final class HubJobs {
     public static String enqueue(Context context, String kind, String title, String payload) {
         synchronized (LOCK) {
             try {
-                if (kind == null || !kind.matches("note|http|github|model")) return "bad kind";
+                if (kind == null || !kind.matches("note|http|github|model|search")) return "bad kind";
                 if (payload == null || payload.trim().length() == 0) return "empty";
                 JSONArray tasks = load(context);
                 JSONArray kept = new JSONArray();
@@ -139,6 +139,12 @@ public final class HubJobs {
                 bytes = net.bytes;
                 result = "HTTP " + net.code + " " + clip(net.ok ? net.text : net.error + " " + net.text);
                 status = net.ok ? "done" : "stuck";
+            } else if ("search".equals(kind)) {
+                String q = java.net.URLEncoder.encode(payload, "UTF-8");
+                HubStore.Net net = HubStore.https("GET", "https://api.duckduckgo.com/?q=" + q + "&format=json&no_html=1&skip_disambig=1", "", "", 200000);
+                bytes = net.bytes;
+                result = "HTTP " + net.code + " " + clip(searchText(net));
+                status = net.ok ? "done" : "stuck";
             } else if ("model".equals(kind)) {
                 String model = HubStore.read(context, "model.txt");
                 if (model.length() == 0) model = "tinyllama";
@@ -183,6 +189,24 @@ public final class HubJobs {
             }
         }
         return status;
+    }
+
+
+    private static String searchText(HubStore.Net net) {
+        if (net == null || !net.ok) return net == null ? "empty" : net.error;
+        try {
+            JSONObject o = new JSONObject(net.text);
+            String text = o.optString("AbstractText");
+            if (text.length() == 0) {
+                org.json.JSONArray rel = o.optJSONArray("RelatedTopics");
+                if (rel != null && rel.length() > 0 && rel.optJSONObject(0) != null) text = rel.optJSONObject(0).optString("Text");
+            }
+            if (text.length() == 0) text = "DuckDuckGo returned no instant answer.";
+            if (o.optString("AbstractURL").length() > 0) text = text + " " + o.optString("AbstractURL");
+            return text;
+        } catch (Exception e) {
+            return "unreadable search result";
+        }
     }
 
     public static String modelText(HubStore.Net net) {

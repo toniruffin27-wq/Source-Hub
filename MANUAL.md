@@ -144,3 +144,56 @@ These open a system screen or a real download. They do not complete the outside 
 3. Files, **Test files**. The line should include `saved`, `read ok`, and `removed`.
 4. Eve, type `search saturn` and tap Search. The window should be a DuckDuckGo result or a clear no-answer line, with Close.
 5. Do not trust a sentence from the model that says it sent mail or edited a repo. Trust the status line and the GitHub or system screen.
+
+
+## Memory
+
+The Memory page is a text window for notes you want kept.
+
+- **Save memory** writes `memory.txt` on the tablet.
+- **Reload memory** reads that file again and counts the stored conversation turns.
+- **Forget memory** clears `memory.txt` after you allow it. It does not delete the conversation.
+- Eve's **Remember** button appends the message box to `memory.txt`.
+- `remember ...` and `forget` in the message box do the same.
+- The full conversation is stored in `chat.json`, up to the last 200 turns, and it is loaded again when you reopen the app. The model is sent the saved memory plus the last 16 turns, with each turn cut to 500 characters. TinyLlama cannot take the whole history in one request. The conversation window still shows the saved log.
+
+## Research and pictures
+
+Eve and Web both have a search bar.
+
+- **Search** asks DuckDuckGo's instant-answer API. The result opens in a window and is also written in the Web result window. If a picture comes back and the bytes decode, it is shown in that window and in the Picture area on the Web page.
+- **Research** does that search and, when DuckDuckGo returns an https page, fetches that page and adds the HTTP code plus the start of the page text. It does not browse the whole web like a research agent, and it does not invent sources.
+- **Fetch** and **Open** are unchanged. Open is the in-app browser. Fetch shows the response this app received.
+
+## Multi-step work
+
+On Tasks, the steps window takes one real job per line:
+
+- `note: text`
+- `http: https://...`
+- `github: /repos/toniruffin27-wq/Source-Hub`
+- `model: prompt`
+- `search: words`
+
+**Queue steps** stores the lines that match and starts the queue. A line that does not match is skipped and counted. The result window shows status, milliseconds, and bytes. A search task is done only after DuckDuckGo answers. It stores the text, not a picture.
+
+## Mail
+
+Mail is on the Device page. The address, subject, and message window are filled, then **Mail** opens the email app after approval. Source Hub does not send the message itself.
+
+## Build
+
+Build does not compile on the tablet. There is no Android SDK on the device.
+
+**Dispatch build** sends the app name, package, title, screen text, and optional https button to GitHub's `build-app.yml` workflow. GitHub generates a one-screen app and compiles it. HTTP 204 means GitHub accepted the request. **Refresh build** reads the run. The download address is shown after the run says success:
+
+`https://github.com/toniruffin27-wq/Source-Hub/raw/main/download/built-<AppName>.apk`
+
+This is not a way to build any app you describe. It builds one screen with your title, your text, and one optional https button. The name cannot be SourceHub. Editing an existing repository and running that repository's own workflow is still the GitHub page: load file, save file, dispatch workflow, refresh run.
+
+## What this build still does not do
+
+- It does not compile an arbitrary app on the tablet.
+- It does not turn a paragraph into a finished multi-screen product.
+- It does not send email by itself.
+- It does not place phone calls.

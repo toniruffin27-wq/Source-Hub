@@ -1,0 +1,97 @@
+name: Build one screen
+
+permissions:
+  contents: write
+
+on:
+  workflow_dispatch:
+    inputs:
+      name:
+        description: App file name
+        required: true
+        type: string
+      package_id:
+        description: Package id
+        required: true
+        type: string
+      title:
+        description: Screen title
+        required: true
+        type: string
+      screen:
+        description: Screen text
+        required: true
+        type: string
+      link:
+        description: Optional https button
+        required: false
+        default: ""
+        type: string
+
+jobs:
+  apk:
+    name: Compile one screen
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v4
+        with:
+          packages: platforms;android-34 build-tools;34.0.0 platform-tools
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: "8.9"
+
+      - name: Generate and compile
+        env:
+          APP_NAME: ${{ inputs.name }}
+          APP_PACKAGE: ${{ inputs.package_id }}
+          APP_TITLE: ${{ inputs.title }}
+          APP_SCREEN: ${{ inputs.screen }}
+          APP_LINK: ${{ inputs.link }}
+        run: python3 tools/build_one_screen.py
+
+      - name: Publish the built app
+        run: |
+          set -euo pipefail
+          name=$(cat /tmp/one-screen-name.txt)
+          apk=$(cat /tmp/one-screen-apk-path.txt)
+          python3 - "$name" << 'PY'
+          import re, sys
+          name = sys.argv[1]
+          if not re.fullmatch(r"[A-Za-z][A-Za-z0-9-]{0,30}", name) or name.lower() == "sourcehub":
+              sys.exit("bad name")
+          PY
+          mkdir -p download
+          cp "$apk" "download/built-${name}.apk"
+          git config user.name "source-hub"
+          git config user.email "358521556+toniruffin27-wq@users.noreply.github.com"
+          git add "download/built-${name}.apk"
+          if git diff --cached --quiet; then
+            echo "Built app unchanged"
+            exit 0
+          fi
+          git commit -m "Add built-${name}.apk [skip ci]"
+          for attempt in 1 2 3; do
+            git fetch origin main
+            if ! git rebase origin/main; then
+              git checkout --theirs "download/built-${name}.apk" || true
+              git add "download/built-${name}.apk"
+              GIT_EDITOR=true git rebase --continue || true
+            fi
+            if git push origin HEAD:main; then
+              echo "Built app published on attempt $attempt"
+              exit 0
+            fi
+            echo "Publish attempt $attempt did not land."
+            git rebase --abort || true
+            sleep 2
+          done
+          echo "::error::The built app was not published"
+          exit 1
