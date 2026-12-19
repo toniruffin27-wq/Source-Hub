@@ -42,6 +42,8 @@ jobs:
       - name: Verify SourceHub is a single self-contained app
         run: |
           set -euo pipefail
+          for pass in 1 2 3; do
+          echo "=== Check pass $pass of 3 ==="
           test -s app/src/main/assets/www/index.html
           test -s app/src/main/assets/www/platform.js
           test -s app/src/main/java/com/source/hub/MainActivity.java
@@ -84,6 +86,11 @@ jobs:
           grep -q "Search bar" app/src/main/java/com/source/hub/NativeActivity.java
           grep -q "Keep the mic open" app/src/main/java/com/source/hub/NativeActivity.java
           grep -q "Mode changes the instruction" app/src/main/java/com/source/hub/NativeActivity.java
+          grep -q "Voice note" app/src/main/java/com/source/hub/NativeActivity.java
+          grep -q "Check 3 times" app/src/main/java/com/source/hub/NativeActivity.java
+          grep -q "1Password" app/src/main/java/com/source/hub/NativeActivity.java
+          grep -q "Save deck" app/src/main/java/com/source/hub/NativeActivity.java
+          grep -q "Save CAPTCHA" app/src/main/java/com/source/hub/NativeActivity.java
           grep -q "CALL_PHONE" app/src/main/AndroidManifest.xml
           grep -q "note|http|github|model|search" app/src/main/java/com/source/hub/HubJobs.java
           test -s tools/build_one_screen.py
@@ -94,7 +101,9 @@ jobs:
           grep -q "TaskService" app/src/main/AndroidManifest.xml
           test -s tools/check-platform.mjs
           test -s MANUAL.md
-          echo "SourceHub single-app verification passed"
+          echo "Check pass $pass of 3 passed"
+          done
+          echo "Three checks passed"
 
       - name: Record the request
         env:
