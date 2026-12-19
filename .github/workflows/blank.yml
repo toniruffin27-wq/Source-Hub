@@ -4,6 +4,10 @@ permissions:
   contents: write
   actions: write
 
+concurrency:
+  group: source-hub-main
+  cancel-in-progress: false
+
 on:
   push:
     branches: [main]
@@ -251,7 +255,23 @@ jobs:
           git add download/SourceHub.apk
           if git diff --cached --quiet; then
             echo "Install file unchanged"
-          else
-            git commit -m "Update Source Hub install file [skip ci]"
-            git push
+            exit 0
           fi
+          git commit -m "Update Source Hub install file [skip ci]"
+          for attempt in 1 2 3; do
+            git fetch origin main
+            if ! git rebase origin/main; then
+              git checkout --theirs download/SourceHub.apk
+              git add download/SourceHub.apk
+              GIT_EDITOR=true git rebase --continue
+            fi
+            if git push origin HEAD:main; then
+              echo "Install file published on attempt $attempt"
+              exit 0
+            fi
+            echo "Publish attempt $attempt did not land."
+            git rebase --abort || true
+            sleep 2
+          done
+          echo "::error::The install file was not published"
+          exit 1
