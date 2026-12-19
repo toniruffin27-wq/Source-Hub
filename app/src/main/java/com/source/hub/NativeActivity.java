@@ -1,0 +1,1569 @@
+package com.source.hub;
+
+import android.Manifest;
+import android.app.Activity;
+import android.app.AlertDialog;
+import android.content.ClipData;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.graphics.drawable.ColorDrawable;
+import android.graphics.drawable.GradientDrawable;
+import android.location.Location;
+import android.location.LocationManager;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.provider.AlarmClock;
+import android.provider.CalendarContract;
+import android.provider.ContactsContract;
+import android.provider.Settings;
+import android.speech.RecognitionListener;
+import android.speech.RecognizerIntent;
+import android.speech.SpeechRecognizer;
+import android.speech.tts.TextToSpeech;
+import android.speech.tts.Voice;
+import android.text.Editable;
+import android.text.TextWatcher;
+import android.util.Base64;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.Button;
+import android.widget.CheckBox;
+import android.widget.EditText;
+import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
+import android.widget.ScrollView;
+import android.widget.Spinner;
+import android.widget.ArrayAdapter;
+import android.widget.TextView;
+
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+import java.net.URL;
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
+import java.util.Locale;
+
+public class NativeActivity extends Activity {
+    // palette FBF7EE D4AF37 E6BE68 F4E4C1 7EB6D9 plasma
+    private static final int PARCHMENT = 0xFFFBF7EE;
+    private static final int INK = 0xFF2A1A04;
+    private static final int PLASMA = 0xFF0A1220;
+    private static final int PLASMA_TEXT = 0xFFF4E4C1;
+    private static final int BLUE = 0xFF7EB6D9;
+    private static boolean unlocked;
+
+    private TextToSpeech tts;
+    private SpeechRecognizer recognizer;
+    private boolean ttsReady;
+    private boolean keepListening;
+    private boolean meetingMode;
+    private String voiceName = "";
+    private String gitSha = "";
+    private float rate = 1f;
+    private float pitch = 1f;
+    private final ArrayList<String> turns = new ArrayList<String>();
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    private int inflight;
+    private long inflightStart;
+    private String inflightLabel = "";
+    private String currentPage = "eve";
+
+    private View lockView;
+    private View appView;
+    private FrameLayout pages;
+    private TextView headerStatus;
+    private TextView codeView;
+    private TextView eveLog;
+    private EditText eveAsk;
+    private CheckBox handsFree;
+    private Spinner personaSpinner;
+    private TextView taskView;
+    private EditText taskPayload;
+    private Spinner taskKind;
+    private TextView fileView;
+    private EditText fileFilter;
+    private EditText fileName;
+    private EditText fileBody;
+    private TextView gitView;
+    private EditText gitRepo;
+    private EditText gitPath;
+    private EditText gitBody;
+    private EditText gitWorkflow;
+    private EditText webUrl;
+    private EditText webQuery;
+    private TextView webResult;
+    private TextView meetLog;
+    private EditText dialNumber;
+    private EditText mailTo;
+    private EditText mailSubject;
+    private EditText mailBody;
+    private EditText alarmHour;
+    private EditText alarmMinute;
+    private EditText alarmLabel;
+    private EditText bookTitle;
+    private EditText shareText;
+    private EditText contactName;
+    private EditText contactPhone;
+    private EditText modelName;
+    private EditText apiBase;
+    private EditText apiKey;
+    private EditText rateField;
+    private EditText pitchField;
+    private String code = "";
+
+    private final Runnable ticker = new Runnable() {
+        @Override
+        public void run() {
+            if (inflight > 0 && headerStatus != null) {
+                headerStatus.setText(inflightLabel + " — elapsed " + (System.currentTimeMillis() - inflightStart) + " ms");
+                handler.postDelayed(this, 400);
+            }
+        }
+    };
+
+    private final Runnable taskPoll = new Runnable() {
+        @Override
+        public void run() {
+            if ("tasks".equals(currentPage)) paintTasks();
+            handler.postDelayed(this, 1000);
+        }
+    };
+
+    private interface Worker {
+        void work(Outcome outcome) throws Exception;
+    }
+
+    private static final class Outcome {
+        String detail = "";
+        int bytes;
+        Runnable ui;
+    }
+
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        getWindow().setStatusBarColor(BLUE);
+        getWindow().setNavigationBarColor(0xFF000000);
+        getWindow().setBackgroundDrawable(new ColorDrawable(PARCHMENT));
+        View decor = getWindow().getDecorView();
+        decor.setSystemUiVisibility(decor.getSystemUiVisibility() | View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR);
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 21);
+        }
+        tts = new TextToSpeech(this, status -> {
+            ttsReady = status == TextToSpeech.SUCCESS;
+            if (ttsReady) tts.setLanguage(Locale.US);
+        });
+        LinearLayout root = new LinearLayout(this);
+        root.setOrientation(LinearLayout.VERTICAL);
+        root.setBackgroundColor(PARCHMENT);
+        View band = new View(this);
+        band.setBackgroundColor(BLUE);
+        root.addView(band, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(7)));
+        lockView = buildLock();
+        appView = buildApp();
+        root.addView(lockView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        root.addView(appView, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        setContentView(root);
+        showLock(!unlocked);
+        handler.post(taskPoll);
+    }
+
+    @Override
+    protected void onPause() {
+        keepListening = false;
+        if (recognizer != null) recognizer.stopListening();
+        super.onPause();
+    }
+
+    @Override
+    protected void onDestroy() {
+        handler.removeCallbacksAndMessages(null);
+        if (recognizer != null) recognizer.destroy();
+        if (tts != null) tts.shutdown();
+        super.onDestroy();
+    }
+
+    private View buildLock() {
+        LinearLayout col = page();
+        TextView title = label("Source Hub");
+        title.setTextSize(42);
+        title.setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.ITALIC));
+        col.addView(title);
+        col.addView(label("Enter 0110"));
+        codeView = label("○○○○");
+        codeView.setTextSize(28);
+        col.addView(codeView);
+        String[][] keys = {{"1", "2", "3"}, {"4", "5", "6"}, {"7", "8", "9"}, {"", "0", "del"}};
+        for (String[] rowKeys : keys) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            for (String key : rowKeys) {
+                Button button = gold(key.length() == 0 ? "" : ("del".equals(key) ? "⌫" : key), v -> press(key));
+                if (key.length() == 0) button.setEnabled(false);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+                row.addView(button, lp);
+            }
+            col.addView(row);
+        }
+        return new ScrollView(this) {{
+            addView(col);
+        }};
+    }
+
+    private void press(String key) {
+        if ("del".equals(key)) {
+            if (code.length() > 0) code = code.substring(0, code.length() - 1);
+        } else if (key.length() > 0 && code.length() < 4) {
+            code = code + key;
+        }
+        StringBuilder dots = new StringBuilder();
+        for (int i = 0; i < 4; i++) dots.append(i < code.length() ? "●" : "○");
+        codeView.setText(dots.toString());
+        if (code.length() < 4) return;
+        if ("0110".equals(code)) {
+            unlocked = true;
+            code = "";
+            showLock(false);
+            return;
+        }
+        code = "";
+        codeView.setText("That code does not open the hub.");
+    }
+
+    private void showLock(boolean locked) {
+        lockView.setVisibility(locked ? View.VISIBLE : View.GONE);
+        appView.setVisibility(locked ? View.GONE : View.VISIBLE);
+    }
+
+    private View buildApp() {
+        LinearLayout app = new LinearLayout(this);
+        app.setOrientation(LinearLayout.VERTICAL);
+        app.setBackgroundColor(PARCHMENT);
+        LinearLayout header = new LinearLayout(this);
+        header.setOrientation(LinearLayout.HORIZONTAL);
+        header.setPadding(dp(12), dp(8), dp(12), dp(4));
+        TextView title = label("Source Hub");
+        title.setTextSize(34);
+        title.setTypeface(android.graphics.Typeface.create("serif", android.graphics.Typeface.ITALIC));
+        header.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        header.addView(gold("Lock", v -> {
+            unlocked = false;
+            stopListen();
+            showLock(true);
+        }));
+        app.addView(header);
+        headerStatus = label("Native Source Hub. Buttons do only the work named on them.");
+        headerStatus.setPadding(dp(12), 0, dp(12), dp(6));
+        app.addView(headerStatus);
+        HorizontalScrollView nav = new HorizontalScrollView(this);
+        LinearLayout navRow = new LinearLayout(this);
+        navRow.setOrientation(LinearLayout.HORIZONTAL);
+        nav.addView(navRow);
+        String[] names = {"Eve", "Tasks", "Files", "GitHub", "Web", "Notes", "Device", "Settings"};
+        String[] tags = {"eve", "tasks", "files", "github", "web", "notes", "device", "settings"};
+        for (int i = 0; i < names.length; i++) {
+            String tag = tags[i];
+            Button button = gold(names[i], v -> show(tag));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            lp.setMargins(dp(4), dp(4), dp(4), dp(4));
+            navRow.addView(button, lp);
+        }
+        app.addView(nav);
+        pages = new FrameLayout(this);
+        rateField = field("Rate");
+        pitchField = field("Pitch");
+        modelName = field("Model name");
+        addPage(buildEve(), "eve");
+        addPage(buildTasks(), "tasks");
+        addPage(buildFiles(), "files");
+        addPage(buildGit(), "github");
+        addPage(buildWeb(), "web");
+        addPage(buildNotes(), "notes");
+        addPage(buildDevice(), "device");
+        addPage(buildSettings(), "settings");
+        app.addView(pages, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        show("eve");
+        loadPrefs();
+        String savedLog = HubStore.read(this, "eve-log.txt");
+        if (savedLog.length() > 0) eveLog.setText(savedLog + "\n");
+        String notes = HubStore.read(this, "meeting-notes.txt");
+        if (notes.length() > 0) meetLog.setText(notes);
+        return app;
+    }
+
+    private void addPage(View view, String tag) {
+        view.setTag(tag);
+        pages.addView(view, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    }
+
+    private View buildEve() {
+        LinearLayout col = page();
+        col.addView(label("Eve answers from the tablet model at 127.0.0.1:11434. She does not pretend a tool ran."));
+        personaSpinner = new Spinner(this);
+        personaSpinner.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"Eve", "Ara", "Rex", "Sal", "Leo", "Gork"}));
+        col.addView(personaSpinner);
+        handsFree = new CheckBox(this);
+        handsFree.setText("Hands-free: after Eve speaks, listen again");
+        handsFree.setTextColor(INK);
+        col.addView(handsFree);
+        eveLog = bodyText("");
+        ScrollView logScroll = new ScrollView(this);
+        logScroll.addView(eveLog);
+        col.addView(logScroll, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(280)));
+        eveAsk = field("Talk to Eve, or type search, browse, dial, queue, remember");
+        eveAsk.setMinLines(2);
+        col.addView(eveAsk);
+        addButton(col, "Send", v -> send());
+        addButton(col, "Listen", v -> startListen(false, false));
+        addButton(col, "Stop", v -> stopListen());
+        addButton(col, "Search", v -> {
+            String q = eveAsk.getText().toString().trim();
+            if (q.length() == 0) {
+                headerStatus.setText("Type what to search first.");
+                return;
+            }
+            you(q);
+            eveAsk.setText("");
+            search(q);
+        });
+        addButton(col, "Queue", v -> {
+            String q = eveAsk.getText().toString().trim();
+            if (q.length() == 0) {
+                headerStatus.setText("Type the task to queue.");
+                return;
+            }
+            String result = HubJobs.enqueue(this, "model", q, q);
+            headerStatus.setText(result);
+            if ("queued".equals(result)) startService(new Intent(this, TaskService.class));
+        });
+        return scroll(col);
+    }
+
+    private View buildTasks() {
+        LinearLayout col = page();
+        col.addView(label("Queued work survives if you leave this page. Resume unfinished puts a stopped running task back in the queue. The tablet can stop the work when the app is closed."));
+        taskKind = new Spinner(this);
+        taskKind.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"Note", "Web GET", "GitHub GET", "Tablet model"}));
+        col.addView(taskKind);
+        taskPayload = field("Note text, https address, GitHub path starting with /, or a prompt");
+        col.addView(taskPayload);
+        addButton(col, "Add task", v -> addTask());
+        addButton(col, "Run queue", v -> startService(new Intent(this, TaskService.class)));
+        addButton(col, "Resume unfinished", v -> {
+            headerStatus.setText(HubJobs.resumeUnfinished(this));
+            startService(new Intent(this, TaskService.class));
+            paintTasks();
+        });
+        addButton(col, "Write report", v -> showReport());
+        taskView = bodyText("No tasks yet.");
+        col.addView(taskView);
+        return scroll(col);
+    }
+
+    private View buildFiles() {
+        LinearLayout col = page();
+        col.addView(label("Files live in this app's private hub folder. Names are letters, numbers, dots, and dashes."));
+        fileFilter = field("Filter names");
+        fileFilter.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(Editable s) { paintFiles(); }
+        });
+        col.addView(fileFilter);
+        addButton(col, "Refresh", v -> paintFiles());
+        fileView = bodyText("");
+        col.addView(fileView);
+        fileName = field("File name");
+        fileBody = field("File text");
+        fileBody.setMinLines(4);
+        col.addView(fileName);
+        col.addView(fileBody);
+        addButton(col, "Open", v -> {
+            String name = fileName.getText().toString().trim();
+            String text = HubStore.read(this, name);
+            fileBody.setText(text);
+            headerStatus.setText(text.length() == 0 ? "Empty or missing." : "Read " + text.getBytes(StandardCharsets.UTF_8).length + " bytes.");
+        });
+        addButton(col, "Save", v -> headerStatus.setText(HubStore.write(this, fileName.getText().toString().trim(), fileBody.getText().toString()) + " " + fileName.getText().toString().trim()));
+        addButton(col, "Delete", v -> approve("delete-file", "Delete " + fileName.getText().toString().trim() + "?", () -> {
+            headerStatus.setText(HubStore.remove(this, fileName.getText().toString().trim()));
+            paintFiles();
+        }));
+        addButton(col, "Test files", v -> {
+            String wrote = HubStore.write(this, "check.txt", "ok");
+            String read = HubStore.read(this, "check.txt");
+            String removed = HubStore.remove(this, "check.txt");
+            headerStatus.setText(wrote + ", read " + read + ", " + removed);
+            paintFiles();
+        });
+        return scroll(col);
+    }
+
+    private View buildGit() {
+        LinearLayout col = page();
+        col.addView(label("Uses the GitHub token saved in Settings. Writes and dispatches ask first. A dispatch response is not a finished run."));
+        gitRepo = field("Repo, for example Source-Hub");
+        gitPath = field("Path, for example README.md");
+        gitWorkflow = field("Workflow file, for example blank.yml");
+        gitWorkflow.setText("blank.yml");
+        gitBody = field("File contents");
+        gitBody.setMinLines(4);
+        col.addView(gitRepo);
+        col.addView(gitPath);
+        col.addView(gitWorkflow);
+        col.addView(gitBody);
+        addButton(col, "List repos", v -> listRepos());
+        addButton(col, "Load file", v -> loadRepoFile());
+        addButton(col, "Save file", v -> saveRepoFile());
+        addButton(col, "Dispatch workflow", v -> dispatchWorkflow(gitRepo.getText().toString().trim(), gitWorkflow.getText().toString().trim()));
+        addButton(col, "Refresh run", v -> refreshRun(gitRepo.getText().toString().trim(), gitWorkflow.getText().toString().trim()));
+        addButton(col, "Dispatch cloud.yml", v -> dispatchWorkflow("Source-Hub", "cloud.yml"));
+        gitView = bodyText("");
+        col.addView(gitView);
+        return scroll(col);
+    }
+
+    private View buildWeb() {
+        LinearLayout col = page();
+        col.addView(label("Opens https pages in the in-app browser. Fetch shows the response this app actually received."));
+        webUrl = field("https://");
+        webQuery = field("Search words");
+        col.addView(webUrl);
+        col.addView(webQuery);
+        addButton(col, "Open", v -> openWeb(webUrl.getText().toString().trim()));
+        addButton(col, "Fetch", v -> fetch(webUrl.getText().toString().trim()));
+        addButton(col, "Search web", v -> search(webQuery.getText().toString().trim()));
+        webResult = bodyText("");
+        col.addView(webResult);
+        return scroll(col);
+    }
+
+    private View buildNotes() {
+        LinearLayout col = page();
+        col.addView(label("Notes stay on this tablet. This does not join Zoom, Meet, or Teams."));
+        addButton(col, "Start notes", v -> startListen(true, true));
+        addButton(col, "Stop notes", v -> stopListen());
+        addButton(col, "Summarize notes", v -> summarizeNotes());
+        addButton(col, "Share notes", v -> {
+            String notes = HubStore.read(this, "meeting-notes.txt");
+            if (notes.length() == 0) {
+                headerStatus.setText("No notes yet.");
+                return;
+            }
+            share(notes);
+        });
+        meetLog = bodyText("");
+        col.addView(meetLog);
+        return scroll(col);
+    }
+
+    private View buildDevice() {
+        LinearLayout col = page();
+        col.addView(label("These open a system app or download a real file. None of them invent a completed call, email, or install."));
+        dialNumber = field("Phone number");
+        col.addView(dialNumber);
+        addButton(col, "Dial", v -> dial(dialNumber.getText().toString()));
+        mailTo = field("Email address");
+        mailSubject = field("Subject");
+        mailBody = field("Message");
+        col.addView(mailTo);
+        col.addView(mailSubject);
+        col.addView(mailBody);
+        addButton(col, "Mail", v -> mail());
+        alarmHour = field("Hour 0-23");
+        alarmMinute = field("Minute 0-59");
+        alarmLabel = field("Alarm label");
+        col.addView(alarmHour);
+        col.addView(alarmMinute);
+        col.addView(alarmLabel);
+        addButton(col, "Alarm", v -> alarm());
+        bookTitle = field("Calendar title");
+        col.addView(bookTitle);
+        addButton(col, "Calendar", v -> book());
+        shareText = field("Text to share");
+        col.addView(shareText);
+        addButton(col, "Share", v -> share(shareText.getText().toString()));
+        addButton(col, "Location", v -> where());
+        addButton(col, "Tailscale", v -> tailscale());
+        addButton(col, "Install voices", v -> {
+            try {
+                startActivity(new Intent(TextToSpeech.Engine.ACTION_INSTALL_TTS_DATA));
+            } catch (Exception e) {
+                headerStatus.setText("Voice installer did not open: " + e.getMessage());
+            }
+        });
+        contactName = field("Contact name");
+        contactPhone = field("Contact phone");
+        col.addView(contactName);
+        col.addView(contactPhone);
+        addButton(col, "Add contact", v -> contact());
+        addButton(col, "Install Source Hub", v -> installUrl("source-hub", "https://github.com/toniruffin27-wq/Source-Hub/raw/main/download/SourceHub.apk"));
+        addButton(col, "Install SEVZ", v -> installUrl("sevz", "https://drive.google.com/uc?export=download&id=1ofJJIazb_b6M4PoHK7Ef7Nc5B9yDApeL"));
+        addButton(col, "Install SourceBots", v -> installUrl("sourcebots", "https://drive.google.com/uc?export=download&id=1zuGReDKbELJokze8cIaLySyPcE-912O0"));
+        addButton(col, "Install Great Source AI", v -> installUrl("great-source", "https://drive.google.com/uc?export=download&id=1tPgsvmLrEdqDdj3dl8gJDbVjef_535n7"));
+        col.addView(label("Source Music has no install file in this app."));
+        addButton(col, "Web desk", v -> startActivity(new Intent(this, MainActivity.class)));
+        return scroll(col);
+    }
+
+    private View buildSettings() {
+        LinearLayout col = page();
+        col.addView(label("The token and API key are stored in the Android keystore. This page never shows them again after you save."));
+        col.addView(label("Model"));
+        col.addView(modelName);
+        col.addView(label("Speech rate and pitch"));
+        col.addView(rateField);
+        col.addView(pitchField);
+        apiBase = field("Optional https API URL");
+        apiKey = field("Optional API key");
+        col.addView(apiBase);
+        col.addView(apiKey);
+        EditText token = field("GitHub token");
+        col.addView(token);
+        addButton(col, "Save settings", v -> saveSettings(token.getText().toString()));
+        addButton(col, "List voices", v -> listVoices());
+        addButton(col, "List tablet models", v -> listModels());
+        addButton(col, "Test tablet model", v -> testModel());
+        return scroll(col);
+    }
+
+    private void loadPrefs() {
+        String model = HubStore.read(this, "model.txt").trim();
+        modelName.setText(model.length() == 0 ? "tinyllama" : model);
+        String savedRate = HubStore.read(this, "rate.txt").trim();
+        String savedPitch = HubStore.read(this, "pitch.txt").trim();
+        if (savedRate.length() == 0) rateField.setText("1.0");
+        else rateField.setText(savedRate);
+        if (savedPitch.length() == 0) pitchField.setText("1.05");
+        else pitchField.setText(savedPitch);
+        applyVoiceSettings();
+        voiceName = HubStore.read(this, "voice.txt").trim();
+        handsFree.setChecked("yes".equals(HubStore.read(this, "hands.txt").trim()));
+        String persona = HubStore.read(this, "persona.txt").trim();
+        String[] names = {"Eve", "Ara", "Rex", "Sal", "Leo", "Gork"};
+        for (int i = 0; i < names.length; i++) if (names[i].equals(persona)) personaSpinner.setSelection(i);
+        String tokenState = HubStore.vaultGet(this, "github-token").length() == 0 ? "No GitHub token saved." : "GitHub token is saved.";
+        headerStatus.setText(tokenState);
+    }
+
+    private void saveSettings(String token) {
+        applyVoiceSettings();
+        String model = modelName.getText().toString().trim();
+        if (model.length() == 0 || model.length() > 80) {
+            headerStatus.setText("Model name is empty or too long.");
+            return;
+        }
+        headerStatus.setText("Model " + HubStore.write(this, "model.txt", model)
+                + ", rate " + HubStore.write(this, "rate.txt", Float.toString(rate))
+                + ", pitch " + HubStore.write(this, "pitch.txt", Float.toString(pitch)));
+        HubStore.write(this, "hands.txt", handsFree.isChecked() ? "yes" : "no");
+        Object selected = personaSpinner.getSelectedItem();
+        if (selected != null) HubStore.write(this, "persona.txt", selected.toString());
+        String base = apiBase.getText().toString().trim();
+        if (base.length() > 0) {
+            if (!base.startsWith("https://")) {
+                headerStatus.setText("API URL must start with https://");
+                return;
+            }
+            headerStatus.setText("API " + HubStore.vaultPut(this, "api-base", base));
+        }
+        String key = apiKey.getText().toString().trim();
+        if (key.length() > 0) headerStatus.setText("API key " + HubStore.vaultPut(this, "api-key", key));
+        if (token != null && token.trim().length() > 0) {
+            headerStatus.setText("Token " + HubStore.vaultPut(this, "github-token", token.trim()));
+        }
+        apiKey.setText("");
+    }
+
+    private void show(String tag) {
+        currentPage = tag;
+        for (int i = 0; i < pages.getChildCount(); i++) {
+            View child = pages.getChildAt(i);
+            child.setVisibility(tag.equals(child.getTag()) ? View.VISIBLE : View.GONE);
+        }
+        if ("files".equals(tag)) paintFiles();
+        if ("tasks".equals(tag)) paintTasks();
+    }
+
+    private void send() {
+        String text = eveAsk.getText().toString().trim();
+        if (text.length() == 0) return;
+        eveAsk.setText("");
+        you(text);
+        if (!command(text)) askModel(text);
+    }
+
+    private boolean command(String raw) {
+        String text = raw.trim();
+        String low = text.toLowerCase(Locale.US);
+        if (low.startsWith("search ") || low.startsWith("look up ")) {
+            String q = text.substring(low.startsWith("search ") ? 7 : 8).trim();
+            if (q.length() == 0) {
+                headerStatus.setText("Type something to search.");
+                return true;
+            }
+            search(q);
+            return true;
+        }
+        if ((low.startsWith("browse ") || low.startsWith("open ")) && text.contains("https://")) {
+            openWeb(text.substring(text.indexOf("https://")).trim());
+            return true;
+        }
+        if (low.startsWith("fetch ") && text.contains("https://")) {
+            fetch(text.substring(text.indexOf("https://")).trim());
+            return true;
+        }
+        if ((low.startsWith("dial ") || low.startsWith("call ")) && text.substring(5).matches(".*[0-9].*")) {
+            dial(text.substring(5));
+            return true;
+        }
+        if (low.startsWith("remember ")) {
+            String line = text.substring(9).trim();
+            String old = HubStore.read(this, "memory.txt");
+            String saved = HubStore.write(this, "memory.txt", (old.length() == 0 ? "" : old + "\n") + line);
+            headerStatus.setText(saved + " memory.txt");
+            return true;
+        }
+        if (low.equals("forget")) {
+            headerStatus.setText(HubStore.write(this, "memory.txt", ""));
+            return true;
+        }
+        if (low.equals("report")) {
+            showReport();
+            return true;
+        }
+        if (low.startsWith("queue ")) {
+            String job = text.substring(6).trim();
+            headerStatus.setText(HubJobs.enqueue(this, "model", job, job));
+            startService(new Intent(this, TaskService.class));
+            return true;
+        }
+        if (low.equals("repos") || low.equals("github")) {
+            show("github");
+            listRepos();
+            return true;
+        }
+        if (low.equals("install source hub") || low.equals("install sourcehub")) {
+            installUrl("source-hub", "https://github.com/toniruffin27-wq/Source-Hub/raw/main/download/SourceHub.apk");
+            return true;
+        }
+        if (low.equals("install sevz")) {
+            installUrl("sevz", "https://drive.google.com/uc?export=download&id=1ofJJIazb_b6M4PoHK7Ef7Nc5B9yDApeL");
+            return true;
+        }
+        if (low.equals("install sourcebots")) {
+            installUrl("sourcebots", "https://drive.google.com/uc?export=download&id=1zuGReDKbELJokze8cIaLySyPcE-912O0");
+            return true;
+        }
+        if (low.equals("install great source")) {
+            installUrl("great-source", "https://drive.google.com/uc?export=download&id=1tPgsvmLrEdqDdj3dl8gJDbVjef_535n7");
+            return true;
+        }
+        return false;
+    }
+
+    private void you(String line) {
+        eveLog.append("You: " + line + "\n");
+        turns.add("user:" + line);
+        appendFile("eve-log.txt", "You: " + line);
+    }
+
+    private void speak(String line, boolean aloud) {
+        eveLog.append("Eve: " + line + "\n\n");
+        turns.add("eve:" + line);
+        appendFile("eve-log.txt", "Eve: " + line);
+        if (!aloud || !ttsReady || tts == null || line.length() == 0) return;
+        applyVoiceSettings();
+        if (voiceName.length() > 0 && tts.getVoices() != null) {
+            for (Voice voice : tts.getVoices()) {
+                if (voiceName.equals(voice.getName())) {
+                    tts.setVoice(voice);
+                    break;
+                }
+            }
+        }
+        tts.setSpeechRate(rate);
+        tts.setPitch(pitch);
+        tts.speak(line.length() > 400 ? line.substring(0, 400) : line, TextToSpeech.QUEUE_FLUSH, null, "eve");
+    }
+
+    private void askModel(String text) {
+        Object selected = personaSpinner.getSelectedItem();
+        String persona = selected == null ? "Eve" : selected.toString();
+        String model = modelName();
+        String prompt = "You are " + persona + " inside Source Hub on a Samsung tablet. "
+                + "Be direct and short. Do not claim you called, emailed, edited a repository, installed an app, or searched the web. "
+                + "If you do not know, say you do not know.";
+        JSONArray messages = new JSONArray();
+        try {
+            JSONObject system = new JSONObject();
+            system.put("role", "system");
+            system.put("content", prompt);
+            messages.put(system);
+            int from = Math.max(0, turns.size() - 8);
+            for (int i = from; i < turns.size(); i++) {
+                String turn = turns.get(i);
+                JSONObject item = new JSONObject();
+                if (turn.startsWith("user:")) {
+                    item.put("role", "user");
+                    item.put("content", turn.substring(5));
+                } else {
+                    item.put("role", "assistant");
+                    item.put("content", turn.startsWith("eve:") ? turn.substring(4) : turn);
+                }
+                messages.put(item);
+            }
+        } catch (Exception e) {
+            headerStatus.setText("Could not build the model request: " + e.getMessage());
+            return;
+        }
+        JSONArray sent = messages;
+        bg("Ask " + model, outcome -> {
+            JSONObject body = new JSONObject();
+            body.put("model", model);
+            body.put("stream", false);
+            body.put("messages", sent);
+            HubStore.Net net = HubStore.localModel(body.toString());
+            String via = "tablet model " + model;
+            if (!net.ok) {
+                String api = HubStore.vaultGet(NativeActivity.this, "api-base");
+                String key = HubStore.vaultGet(NativeActivity.this, "api-key");
+                if (api.startsWith("https://")) {
+                    net = HubStore.https("POST", api, key.length() == 0 ? "" : "Bearer " + key, body.toString(), 200000);
+                    via = "saved https api";
+                }
+            }
+            String answer = HubJobs.modelText(net);
+            String route = via;
+            outcome.bytes = net.bytes;
+            outcome.detail = route + " HTTP " + net.code;
+            HubStore.Net shown = net;
+            outcome.ui = () -> {
+                speak(answer, true);
+                headerStatus.setText(route + " HTTP " + shown.code + ", " + shown.bytes + " bytes, " + shown.ms + " ms");
+            };
+        });
+    }
+
+    private void search(String query) {
+        if (query == null || query.trim().length() == 0) {
+            headerStatus.setText("Type something to search.");
+            return;
+        }
+        String words = query.trim();
+        bg("Search", outcome -> {
+            String q = URLEncoder.encode(words, "UTF-8");
+            HubStore.Net net = HubStore.https("GET", "https://api.duckduckgo.com/?q=" + q + "&format=json&no_html=1&skip_disambig=1", "", "", 500000);
+            outcome.bytes = net.bytes;
+            if (!net.ok) {
+                outcome.detail = "Search failed. " + net.error;
+                return;
+            }
+            String text = "";
+            String image = "";
+            try {
+                JSONObject o = new JSONObject(net.text);
+                text = o.optString("AbstractText");
+                image = o.optString("Image");
+                if (o.optString("AbstractURL").length() > 0) text = text + "\n" + o.optString("AbstractURL");
+                if (text.trim().length() == 0) {
+                    StringBuilder sb = new StringBuilder();
+                    JSONArray rel = o.optJSONArray("RelatedTopics");
+                    if (rel != null) {
+                        for (int i = 0; i < rel.length() && sb.length() < 1500; i++) {
+                            JSONObject item = rel.optJSONObject(i);
+                            if (item == null) continue;
+                            if (item.optString("Text").length() > 0) sb.append(item.optString("Text")).append("\n");
+                            if (image.length() == 0 && item.optJSONObject("Icon") != null) {
+                                String icon = item.optJSONObject("Icon").optString("URL");
+                                if (icon.startsWith("https://")) image = icon;
+                            }
+                        }
+                    }
+                    text = sb.toString().trim();
+                }
+            } catch (Exception e) {
+                text = "";
+            }
+            if (text.length() == 0) text = "DuckDuckGo returned no instant answer. HTTP " + net.code + ", " + net.bytes + " bytes.";
+            byte[] pic = null;
+            if (image.startsWith("https://")) {
+                try {
+                    if (!HubStore.blockedHost(new URL(image).getHost())) {
+                        HubStore.Net got = HubStore.https("GET", image, "", "", 4000000);
+                        if (got.ok && got.raw.length > 8) pic = got.raw;
+                    }
+                } catch (Exception ignored) {
+                }
+            }
+            String shown = text;
+            byte[] shownPic = pic;
+            String shownImage = image;
+            outcome.detail = "Search HTTP " + net.code;
+            outcome.ui = () -> showSearch(words, shown, shownPic, shownImage);
+        });
+    }
+
+    private void showSearch(String query, String text, byte[] pic, String imageUrl) {
+        LinearLayout box = page();
+        box.addView(label(text));
+        if (pic != null) {
+            Bitmap bitmap = BitmapFactory.decodeByteArray(pic, 0, pic.length);
+            if (bitmap != null) {
+                ImageView view = new ImageView(this);
+                view.setImageBitmap(bitmap);
+                view.setAdjustViewBounds(true);
+                box.addView(view);
+            } else {
+                box.addView(label("A picture URL was returned but it did not decode."));
+            }
+        } else {
+            box.addView(label(imageUrl != null && imageUrl.length() > 0 ? "Picture URL did not load: " + imageUrl : "No picture was returned."));
+        }
+        ScrollView scroller = new ScrollView(this);
+        scroller.addView(box);
+        new AlertDialog.Builder(this).setTitle(query).setView(scroller).setPositiveButton("Close", (d, w) -> d.dismiss()).show();
+        if (webResult != null) webResult.setText(text);
+    }
+
+    private void fetch(String url) {
+        bg("Fetch", outcome -> {
+            HubStore.Net net = HubStore.https("GET", url, "", "", 100000);
+            outcome.bytes = net.bytes;
+            outcome.detail = net.ok ? "Fetch HTTP " + net.code : "Fetch failed. " + net.error;
+            String body = net.text.length() > 3000 ? net.text.substring(0, 3000) : net.text;
+            outcome.ui = () -> {
+                webResult.setText(outcome.detail + "\n" + body);
+                showText("Fetch", outcome.detail + "\n" + body);
+            };
+        });
+    }
+
+    private void openWeb(String url) {
+        if (url == null || !url.startsWith("https://") || url.contains(" ")) {
+            headerStatus.setText("Only an https address can open.");
+            return;
+        }
+        try {
+            if (HubStore.blockedHost(new URL(url).getHost())) {
+                headerStatus.setText("That host is blocked.");
+                return;
+            }
+        } catch (Exception e) {
+            headerStatus.setText("Bad address.");
+            return;
+        }
+        Intent intent = new Intent(this, BrowserActivity.class);
+        intent.putExtra("url", url);
+        startActivity(intent);
+    }
+
+    private void addTask() {
+        String payload = taskPayload.getText().toString().trim();
+        String label = taskKind.getSelectedItem().toString();
+        String kind = "note";
+        if ("Web GET".equals(label)) kind = "http";
+        else if ("GitHub GET".equals(label)) kind = "github";
+        else if ("Tablet model".equals(label)) kind = "model";
+        headerStatus.setText(HubJobs.enqueue(this, kind, payload, payload));
+        paintTasks();
+    }
+
+    private void paintTasks() {
+        if (taskView == null) return;
+        JSONArray tasks = HubJobs.load(this);
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < tasks.length(); i++) {
+            JSONObject task = tasks.optJSONObject(i);
+            if (task == null) continue;
+            sb.append(task.optString("status")).append(" ")
+                    .append(task.optString("kind")).append(" ")
+                    .append(task.optLong("ms")).append(" ms ")
+                    .append(task.optInt("bytes")).append(" bytes\n")
+                    .append(task.optString("title")).append("\n")
+                    .append(task.optString("result")).append("\n\n");
+        }
+        taskView.setText(sb.length() == 0 ? "No tasks." : sb.toString());
+    }
+
+    private void showReport() {
+        String report = HubJobs.report(this);
+        showText("Report", report);
+        headerStatus.setText(report.startsWith("report-") ? "Report file written." : report);
+    }
+
+    private void paintFiles() {
+        String all = HubStore.list(this);
+        String filter = fileFilter == null ? "" : fileFilter.getText().toString().trim().toLowerCase(Locale.US);
+        if (filter.length() == 0) {
+            fileView.setText(all.length() == 0 ? "No files." : all);
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (String line : all.split("\n")) {
+            if (line.toLowerCase(Locale.US).contains(filter)) sb.append(line).append("\n");
+        }
+        fileView.setText(sb.length() == 0 ? "No matching files." : sb.toString());
+    }
+
+    private void listRepos() {
+        bg("GitHub repos", outcome -> {
+            String token = HubStore.vaultGet(this, "github-token");
+            if (token.length() == 0) {
+                outcome.detail = "No GitHub token saved.";
+                return;
+            }
+            HubStore.Net net = HubStore.github("GET", "/user/repos?per_page=50", token, "");
+            outcome.bytes = net.bytes;
+            StringBuilder sb = new StringBuilder();
+            try {
+                JSONArray repos = new JSONArray(net.text);
+                for (int i = 0; i < repos.length(); i++) {
+                    JSONObject repo = repos.optJSONObject(i);
+                    if (repo == null) continue;
+                    sb.append(repo.optString("full_name")).append("\n");
+                }
+            } catch (Exception e) {
+                sb.append(net.error).append("\n").append(HubJobs.clip(net.text));
+            }
+            String shown = "HTTP " + net.code + ", " + net.bytes + " bytes\n" + sb;
+            outcome.detail = "Repos HTTP " + net.code;
+            outcome.ui = () -> gitView.setText(shown);
+        });
+    }
+
+    private void loadRepoFile() {
+        String repo = gitRepo.getText().toString().trim();
+        String path = gitPath.getText().toString().trim();
+        if (!repoOk(repo) || !pathOk(path)) {
+            headerStatus.setText("Repo or path is not allowed.");
+            return;
+        }
+        bg("GitHub load", outcome -> {
+            String token = HubStore.vaultGet(this, "github-token");
+            if (token.length() == 0) {
+                outcome.detail = "No GitHub token saved.";
+                return;
+            }
+            HubStore.Net net = HubStore.github("GET", "/repos/toniruffin27-wq/" + repo + "/contents/" + path, token, "");
+            outcome.bytes = net.bytes;
+            String sha = "";
+            String decoded = "";
+            String message = "HTTP " + net.code;
+            try {
+                JSONObject obj = new JSONObject(net.text);
+                sha = obj.optString("sha");
+                String b64 = obj.optString("content");
+                if (b64.length() > 0) decoded = new String(Base64.decode(b64, Base64.DEFAULT), StandardCharsets.UTF_8);
+                else message = message + " " + HubJobs.clip(net.text);
+            } catch (Exception e) {
+                message = message + " " + net.error + " " + HubJobs.clip(net.text);
+            }
+            String finalSha = sha;
+            String finalText = decoded;
+            String finalMessage = message;
+            outcome.detail = message;
+            outcome.ui = () -> {
+                gitSha = finalSha;
+                if (finalText.length() > 0) gitBody.setText(finalText);
+                gitView.setText(finalMessage + (finalSha.length() == 0 ? "" : "\nsha " + finalSha));
+            };
+        });
+    }
+
+    private void saveRepoFile() {
+        String repo = gitRepo.getText().toString().trim();
+        String path = gitPath.getText().toString().trim();
+        String content = gitBody.getText().toString();
+        String sha = gitSha;
+        if (!repoOk(repo) || !pathOk(path)) {
+            headerStatus.setText("Repo or path is not allowed.");
+            return;
+        }
+        approve("github-write", "Write " + path + " in toniruffin27-wq/" + repo + "?", () -> bg("GitHub write", outcome -> {
+            String token = HubStore.vaultGet(this, "github-token");
+            if (token.length() == 0) {
+                outcome.detail = "No GitHub token saved.";
+                return;
+            }
+            JSONObject body = new JSONObject();
+            body.put("message", "Source Hub edit");
+            body.put("content", Base64.encodeToString(content.getBytes(StandardCharsets.UTF_8), Base64.NO_WRAP));
+            if (sha != null && sha.length() > 0) body.put("sha", sha);
+            HubStore.Net net = HubStore.github("PUT", "/repos/toniruffin27-wq/" + repo + "/contents/" + path, token, body.toString());
+            outcome.bytes = net.bytes;
+            outcome.detail = (net.ok ? "GitHub write HTTP " + net.code : "GitHub write failed. " + net.error) + " " + HubJobs.clip(net.text);
+            outcome.ui = () -> gitView.setText(outcome.detail);
+        }));
+    }
+
+    private void dispatchWorkflow(String repo, String workflow) {
+        if (!repoOk(repo) || workflow == null || !workflow.matches("[A-Za-z0-9._-]{1,80}")) {
+            headerStatus.setText("Repo or workflow file is not allowed.");
+            return;
+        }
+        approve("github-dispatch", "Dispatch " + workflow + " on " + repo + "?", () -> bg("Dispatch", outcome -> {
+            String token = HubStore.vaultGet(this, "github-token");
+            if (token.length() == 0) {
+                outcome.detail = "No GitHub token saved.";
+                return;
+            }
+            HubStore.Net net = HubStore.github("POST", "/repos/toniruffin27-wq/" + repo + "/actions/workflows/" + workflow + "/dispatches", token, "{\"ref\":\"main\"}");
+            outcome.bytes = net.bytes;
+            outcome.detail = "Dispatch HTTP " + net.code + ". " + (net.ok ? "GitHub accepted it. Refresh run to see status." : net.error + " " + HubJobs.clip(net.text));
+            outcome.ui = () -> gitView.setText(outcome.detail);
+        }));
+    }
+
+    private void refreshRun(String repo, String workflow) {
+        if (!repoOk(repo) || workflow == null || !workflow.matches("[A-Za-z0-9._-]{1,80}")) {
+            headerStatus.setText("Repo or workflow file is not allowed.");
+            return;
+        }
+        bg("Workflow run", outcome -> {
+            String token = HubStore.vaultGet(this, "github-token");
+            if (token.length() == 0) {
+                outcome.detail = "No GitHub token saved.";
+                return;
+            }
+            HubStore.Net net = HubStore.github("GET", "/repos/toniruffin27-wq/" + repo + "/actions/workflows/" + workflow + "/runs?per_page=1", token, "");
+            outcome.bytes = net.bytes;
+            String line = "HTTP " + net.code + " " + net.error;
+            try {
+                JSONObject root = new JSONObject(net.text);
+                JSONArray runs = root.optJSONArray("workflow_runs");
+                if (runs != null && runs.length() > 0) {
+                    JSONObject run = runs.getJSONObject(0);
+                    line = run.optString("status") + " / " + run.optString("conclusion") + "\n" + run.optString("html_url");
+                }
+            } catch (Exception e) {
+                line = line + " " + HubJobs.clip(net.text);
+            }
+            String shown = line;
+            outcome.detail = "Run HTTP " + net.code;
+            outcome.ui = () -> gitView.setText(shown);
+        });
+    }
+
+    private void summarizeNotes() {
+        String notes = HubStore.read(this, "meeting-notes.txt");
+        if (notes.length() == 0) {
+            headerStatus.setText("No notes yet.");
+            return;
+        }
+        String model = modelName();
+        bg("Summarize", outcome -> {
+            JSONArray messages = new JSONArray();
+            JSONObject system = new JSONObject();
+            system.put("role", "system");
+            system.put("content", "Summarize only what is in the notes. Do not add events that are not written there.");
+            JSONObject user = new JSONObject();
+            user.put("role", "user");
+            user.put("content", notes.length() > 8000 ? notes.substring(0, 8000) : notes);
+            messages.put(system);
+            messages.put(user);
+            JSONObject body = new JSONObject();
+            body.put("model", model);
+            body.put("stream", false);
+            body.put("messages", messages);
+            HubStore.Net net = HubStore.localModel(body.toString());
+            String answer = HubJobs.modelText(net);
+            outcome.bytes = net.bytes;
+            outcome.detail = "Summary HTTP " + net.code;
+            outcome.ui = () -> {
+                showText("Summary", answer);
+                speak(answer, true);
+            };
+        });
+    }
+
+    private void installUrl(String name, String url) {
+        approve("install-" + name, "Download " + name + " and open the Android installer if the file is an APK?\n" + url, () -> bg("Download " + name, outcome -> {
+            HubStore.Net net = HubStore.https("GET", url, "", "", 40000000);
+            outcome.bytes = net.bytes;
+            if (!net.ok) {
+                outcome.detail = "Download failed. " + net.error;
+                String fallback = url;
+                outcome.ui = () -> openWeb(fallback);
+                return;
+            }
+            if (net.bytes >= 40000000) {
+                outcome.detail = "Hit the 40MB cap. Not installing a partial file.";
+                return;
+            }
+            boolean apk = net.raw.length >= 4 && net.raw[0] == 'P' && net.raw[1] == 'K';
+            if (!apk) {
+                outcome.detail = "Not an APK. HTTP " + net.code + ", " + net.bytes + " bytes. Opening the link in the browser.";
+                String fallback = url;
+                outcome.ui = () -> openWeb(fallback);
+                return;
+            }
+            String file = name + ".apk";
+            HubStore.saveCache(NativeActivity.this, file, net.raw);
+            outcome.detail = "APK saved, " + net.bytes + " bytes. Opening the installer.";
+            outcome.ui = () -> launchInstaller(file);
+        }));
+    }
+
+    private void launchInstaller(String name) {
+        if (Build.VERSION.SDK_INT >= 26 && !getPackageManager().canRequestPackageInstalls()) {
+            headerStatus.setText("Allow installs from Source Hub, then tap the install button again.");
+            try {
+                startActivity(new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES, Uri.parse("package:" + getPackageName())));
+            } catch (Exception e) {
+                headerStatus.setText("Cannot open install settings: " + e.getMessage());
+            }
+            return;
+        }
+        Uri uri = Uri.parse("content://com.source.hub.files/" + name);
+        Intent intent = new Intent(Intent.ACTION_VIEW);
+        intent.setDataAndType(uri, "application/vnd.android.package-archive");
+        intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+        intent.setClipData(ClipData.newRawUri("apk", uri));
+        try {
+            startActivity(intent);
+            headerStatus.setText("Installer opened for " + name + ".");
+        } catch (Exception e) {
+            headerStatus.setText("Installer did not open: " + e.getMessage());
+        }
+    }
+
+    private void dial(String number) {
+        String digits = number == null ? "" : number.replaceAll("[^0-9+]", "");
+        if (digits.length() < 3 || digits.length() > 16) {
+            headerStatus.setText("Enter 3 to 16 digits.");
+            return;
+        }
+        approve("dial", "Open the phone dialer with " + digits + "? Source Hub does not place the call.", () -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_DIAL, Uri.parse("tel:" + digits)));
+                headerStatus.setText("Phone app opened. It has not placed the call.");
+            } catch (Exception e) {
+                headerStatus.setText("No phone app: " + e.getMessage());
+            }
+        });
+    }
+
+    private void mail() {
+        String to = mailTo.getText().toString().trim();
+        if (!to.matches("[A-Za-z0-9._%+-]{1,64}@[A-Za-z0-9.-]{1,120}")) {
+            headerStatus.setText("That is not an email address.");
+            return;
+        }
+        String subject = mailSubject.getText().toString();
+        String body = mailBody.getText().toString();
+        approve("mail", "Open the email app to " + to + "?", () -> {
+            try {
+                Intent intent = new Intent(Intent.ACTION_SENDTO);
+                intent.setData(Uri.parse("mailto:" + to));
+                intent.putExtra(Intent.EXTRA_SUBJECT, subject);
+                intent.putExtra(Intent.EXTRA_TEXT, body);
+                startActivity(intent);
+                headerStatus.setText("Email app opened. It has not sent the message.");
+            } catch (Exception e) {
+                headerStatus.setText("No email app: " + e.getMessage());
+            }
+        });
+    }
+
+    private void alarm() {
+        int hour;
+        int minute;
+        try {
+            hour = Integer.parseInt(alarmHour.getText().toString().trim());
+            minute = Integer.parseInt(alarmMinute.getText().toString().trim());
+        } catch (Exception e) {
+            headerStatus.setText("Hour and minute must be numbers.");
+            return;
+        }
+        if (hour < 0 || hour > 23 || minute < 0 || minute > 59) {
+            headerStatus.setText("Hour must be 0-23 and minute 0-59.");
+            return;
+        }
+        String label = alarmLabel.getText().toString().trim();
+        approve("alarm", "Open the clock app for " + hour + ":" + minute + "?", () -> {
+            try {
+                Intent intent = new Intent(AlarmClock.ACTION_SET_ALARM);
+                intent.putExtra(AlarmClock.EXTRA_HOUR, hour);
+                intent.putExtra(AlarmClock.EXTRA_MINUTES, minute);
+                intent.putExtra(AlarmClock.EXTRA_MESSAGE, label.length() == 0 ? "Source Hub" : label);
+                startActivity(intent);
+                headerStatus.setText("Clock app opened.");
+            } catch (Exception e) {
+                headerStatus.setText("Clock app did not open: " + e.getMessage());
+            }
+        });
+    }
+
+    private void book() {
+        String title = bookTitle.getText().toString().trim();
+        if (title.length() == 0) {
+            headerStatus.setText("Type a calendar title.");
+            return;
+        }
+        approve("calendar", "Open the calendar for " + title + "?", () -> {
+            try {
+                Intent intent = new Intent(Intent.ACTION_INSERT);
+                intent.setData(CalendarContract.Events.CONTENT_URI);
+                intent.putExtra(CalendarContract.Events.TITLE, title);
+                startActivity(intent);
+                headerStatus.setText("Calendar opened.");
+            } catch (Exception e) {
+                headerStatus.setText("Calendar did not open: " + e.getMessage());
+            }
+        });
+    }
+
+    private void share(String text) {
+        if (text == null || text.trim().length() == 0) {
+            headerStatus.setText("Nothing to share.");
+            return;
+        }
+        String payload = text.length() > 5000 ? text.substring(0, 5000) : text;
+        try {
+            Intent intent = new Intent(Intent.ACTION_SEND);
+            intent.setType("text/plain");
+            intent.putExtra(Intent.EXTRA_TEXT, payload);
+            startActivity(Intent.createChooser(intent, "Source Hub"));
+        } catch (Exception e) {
+            headerStatus.setText("Share did not open: " + e.getMessage());
+        }
+    }
+
+    private void where() {
+        if (checkSelfPermission(Manifest.permission.ACCESS_COARSE_LOCATION) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.ACCESS_COARSE_LOCATION}, 22);
+            headerStatus.setText("Location permission requested.");
+            return;
+        }
+        try {
+            LocationManager manager = (LocationManager) getSystemService(LOCATION_SERVICE);
+            Location loc = manager == null ? null : manager.getLastKnownLocation(LocationManager.NETWORK_PROVIDER);
+            headerStatus.setText(loc == null ? "No last network location." : loc.getLatitude() + "," + loc.getLongitude());
+        } catch (SecurityException e) {
+            headerStatus.setText("Location permission is not granted.");
+        }
+    }
+
+    private void tailscale() {
+        Intent launch = getPackageManager().getLaunchIntentForPackage("com.tailscale.ipn");
+        if (launch == null) {
+            headerStatus.setText("Tailscale is not installed.");
+            return;
+        }
+        try {
+            startActivity(launch);
+            headerStatus.setText("Tailscale opened.");
+        } catch (Exception e) {
+            headerStatus.setText("Tailscale did not open: " + e.getMessage());
+        }
+    }
+
+    private void contact() {
+        String name = contactName.getText().toString().trim();
+        String phone = contactPhone.getText().toString().trim();
+        if (name.length() < 1 || name.length() > 80) {
+            headerStatus.setText("Type a contact name.");
+            return;
+        }
+        approve("contact", "Open contacts to add " + name + "?", () -> {
+            try {
+                Intent intent = new Intent(ContactsContract.Intents.Insert.ACTION);
+                intent.setType(ContactsContract.RawContacts.CONTENT_TYPE);
+                intent.putExtra(ContactsContract.Intents.Insert.NAME, name);
+                if (phone.length() > 0) intent.putExtra(ContactsContract.Intents.Insert.PHONE, phone);
+                startActivity(intent);
+                headerStatus.setText("Contacts opened. The contact is not saved until you save it there.");
+            } catch (Exception e) {
+                headerStatus.setText("Contacts did not open: " + e.getMessage());
+            }
+        });
+    }
+
+    private void listVoices() {
+        if (!ttsReady || tts == null || tts.getVoices() == null || tts.getVoices().isEmpty()) {
+            headerStatus.setText("No voices reported. Use Install voices.");
+            return;
+        }
+        ArrayList<String> names = new ArrayList<String>();
+        for (Voice voice : tts.getVoices()) if (voice.getName() != null) names.add(voice.getName());
+        String[] items = names.toArray(new String[0]);
+        new AlertDialog.Builder(this).setTitle("Voices on this tablet").setItems(items, (d, which) -> {
+            voiceName = items[which];
+            headerStatus.setText(HubStore.write(this, "voice.txt", voiceName) + " " + voiceName);
+        }).setNegativeButton("Close", (d, w) -> d.dismiss()).show();
+    }
+
+    private void listModels() {
+        bg("Tablet models", outcome -> {
+            HubStore.Net net = HubStore.localTags();
+            outcome.bytes = net.bytes;
+            outcome.detail = net.ok ? "Models HTTP " + net.code : "Models failed. " + net.error;
+            outcome.ui = () -> showText("Tablet models", outcome.detail + "\n" + net.text);
+        });
+    }
+
+    private void testModel() {
+        String model = modelName();
+        bg("Test " + model, outcome -> {
+            JSONObject body = new JSONObject();
+            body.put("model", model);
+            body.put("stream", false);
+            JSONArray messages = new JSONArray();
+            JSONObject user = new JSONObject();
+            user.put("role", "user");
+            user.put("content", "Reply with the single word ready.");
+            messages.put(user);
+            body.put("messages", messages);
+            HubStore.Net net = HubStore.localModel(body.toString());
+            outcome.bytes = net.bytes;
+            outcome.detail = "Test HTTP " + net.code + " " + (net.ok ? "" : net.error);
+            outcome.ui = () -> showText("Tablet model", HubJobs.modelText(net) + "\nHTTP " + net.code + ", " + net.bytes + " bytes, " + net.ms + " ms");
+        });
+    }
+
+    private void startListen(boolean loop, boolean meeting) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, 21);
+            headerStatus.setText("Microphone permission is not granted.");
+            return;
+        }
+        if (!SpeechRecognizer.isRecognitionAvailable(this)) {
+            headerStatus.setText("Speech recognition is not available on this tablet.");
+            return;
+        }
+        keepListening = loop;
+        meetingMode = meeting;
+        if (recognizer != null) recognizer.destroy();
+        recognizer = SpeechRecognizer.createSpeechRecognizer(this);
+        Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+        intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
+        recognizer.setRecognitionListener(new RecognitionListener() {
+            @Override public void onReadyForSpeech(Bundle params) { headerStatus.setText(meeting ? "Listening for notes." : "Listening."); }
+            @Override public void onBeginningOfSpeech() { stopSpeaking(); }
+            @Override public void onRmsChanged(float rmsdB) {}
+            @Override public void onBufferReceived(byte[] buffer) {}
+            @Override public void onEndOfSpeech() {}
+            @Override public void onError(int error) {
+                headerStatus.setText("Listen error " + error);
+                if (keepListening) handler.postDelayed(() -> { if (keepListening && recognizer != null) recognizer.startListening(intent); }, 600);
+            }
+            @Override public void onPartialResults(Bundle partial) { stopSpeaking(); }
+            @Override public void onEvent(int eventType, Bundle params) {}
+            @Override public void onResults(Bundle results) {
+                ArrayList<String> list = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                String heard = list == null || list.isEmpty() ? "" : list.get(0);
+                if (heard.length() > 0) {
+                    if (meetingMode) appendMeeting(heard);
+                    else {
+                        eveAsk.setText(heard);
+                        if (handsFree.isChecked()) send();
+                    }
+                }
+                if (keepListening && recognizer != null) recognizer.startListening(intent);
+            }
+        });
+        recognizer.startListening(intent);
+    }
+
+    private void stopListen() {
+        keepListening = false;
+        meetingMode = false;
+        if (recognizer != null) recognizer.stopListening();
+        stopSpeaking();
+        if (headerStatus != null) headerStatus.setText("Stopped.");
+    }
+
+    private void stopSpeaking() {
+        if (tts != null) tts.stop();
+    }
+
+    private void appendMeeting(String line) {
+        appendFile("meeting-notes.txt", line);
+        meetLog.append(line + "\n");
+    }
+
+    private void appendFile(String name, String line) {
+        String old = HubStore.read(this, name);
+        String next = (old.length() == 0 ? "" : old + "\n") + line;
+        if (next.length() > 100000) next = next.substring(next.length() - 100000);
+        HubStore.write(this, name, next);
+    }
+
+    private void approve(String action, String message, Runnable allow) {
+        if (HubStore.allowed(this, action)) {
+            allow.run();
+            return;
+        }
+        new AlertDialog.Builder(this)
+                .setTitle("Approval")
+                .setMessage(message)
+                .setPositiveButton("Allow once", (d, w) -> allow.run())
+                .setNeutralButton("Always allow", (d, w) -> {
+                    String saved = HubStore.allow(this, action);
+                    headerStatus.setText("saved".equals(saved) ? "Always allow saved for " + action : "Always allow was not saved: " + saved);
+                    if ("saved".equals(saved)) allow.run();
+                })
+                .setNegativeButton("Deny", (d, w) -> headerStatus.setText("Denied."))
+                .show();
+    }
+
+    private long begin(String label) {
+        inflight++;
+        inflightStart = System.currentTimeMillis();
+        inflightLabel = label;
+        handler.removeCallbacks(ticker);
+        handler.post(ticker);
+        return inflightStart;
+    }
+
+    private void endJob(String label, long start, int bytes, String detail) {
+        inflight = Math.max(0, inflight - 1);
+        if (headerStatus == null) return;
+        String shortDetail = detail == null ? "" : detail;
+        if (shortDetail.length() > 180) shortDetail = shortDetail.substring(0, 180);
+        headerStatus.setText(label + " — " + (System.currentTimeMillis() - start) + " ms, " + bytes + " bytes. " + shortDetail);
+    }
+
+    private void bg(String label, Worker worker) {
+        long start = begin(label);
+        new Thread(() -> {
+            Outcome outcome = new Outcome();
+            try {
+                worker.work(outcome);
+            } catch (Exception e) {
+                outcome.detail = e.getMessage() == null ? "failed" : e.getMessage();
+            }
+            runOnUiThread(() -> {
+                if (isFinishing()) return;
+                endJob(label, start, outcome.bytes, outcome.detail);
+                if (outcome.ui != null) outcome.ui.run();
+            });
+        }).start();
+    }
+
+    private void showText(String title, String text) {
+        ScrollView scroller = new ScrollView(this);
+        TextView view = bodyText(text);
+        view.setPadding(dp(16), dp(12), dp(16), dp(12));
+        scroller.addView(view);
+        new AlertDialog.Builder(this).setTitle(title).setView(scroller).setPositiveButton("Close", (d, w) -> d.dismiss()).show();
+    }
+
+    private String modelName() {
+        String typed = modelName == null ? "" : modelName.getText().toString().trim();
+        if (typed.length() > 0) return typed;
+        String saved = HubStore.read(this, "model.txt").trim();
+        return saved.length() == 0 ? "tinyllama" : saved;
+    }
+
+    private void applyVoiceSettings() {
+        try {
+            rate = Float.parseFloat(rateField.getText().toString().trim());
+        } catch (Exception e) {
+            rate = 1f;
+        }
+        try {
+            pitch = Float.parseFloat(pitchField.getText().toString().trim());
+        } catch (Exception e) {
+            pitch = 1f;
+        }
+        if (rate < 0.5f || rate > 2f) rate = 1f;
+        if (pitch < 0.5f || pitch > 2f) pitch = 1f;
+    }
+
+    private boolean repoOk(String repo) {
+        return repo != null && repo.matches("[A-Za-z0-9._-]{1,80}");
+    }
+
+    private boolean pathOk(String path) {
+        return path != null && path.matches("[A-Za-z0-9._/-]{1,180}") && !path.contains("..");
+    }
+
+    private int dp(int value) {
+        return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private LinearLayout page() {
+        LinearLayout col = new LinearLayout(this);
+        col.setOrientation(LinearLayout.VERTICAL);
+        col.setPadding(dp(16), dp(12), dp(16), dp(28));
+        col.setBackgroundColor(PARCHMENT);
+        return col;
+    }
+
+    private ScrollView scroll(LinearLayout child) {
+        ScrollView scroller = new ScrollView(this);
+        scroller.setBackgroundColor(PARCHMENT);
+        scroller.addView(child, new ScrollView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return scroller;
+    }
+
+    private TextView label(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(INK);
+        view.setTextSize(18);
+        view.setPadding(0, dp(4), 0, dp(4));
+        return view;
+    }
+
+    private TextView bodyText(String text) {
+        TextView view = new TextView(this);
+        view.setText(text);
+        view.setTextColor(PLASMA_TEXT);
+        view.setBackgroundColor(PLASMA);
+        view.setTextSize(16);
+        view.setPadding(dp(12), dp(10), dp(12), dp(10));
+        return view;
+    }
+
+    private EditText field(String hint) {
+        EditText edit = new EditText(this);
+        edit.setHint(hint);
+        edit.setHintTextColor(0xFF8A7040);
+        edit.setTextColor(INK);
+        edit.setSingleLine(false);
+        GradientDrawable box = new GradientDrawable();
+        box.setColor(PARCHMENT);
+        box.setCornerRadius(dp(12));
+        box.setStroke(Math.max(1, dp(1)), 0xFFE6BE68);
+        edit.setBackground(box);
+        edit.setPadding(dp(12), dp(10), dp(12), dp(10));
+        return edit;
+    }
+
+    private Button gold(String text, View.OnClickListener listener) {
+        Button button = new Button(this);
+        button.setText(text);
+        button.setAllCaps(false);
+        button.setTransformationMethod(null);
+        button.setTextColor(INK);
+        GradientDrawable drawable = new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM, new int[]{0xFFFFF2B2, 0xFFE6BE68, 0xFFC89B3C});
+        drawable.setCornerRadius(dp(22));
+        drawable.setStroke(Math.max(1, dp(1)), 0xFFE6BE68);
+        button.setBackground(drawable);
+        button.setPadding(dp(14), dp(10), dp(14), dp(10));
+        button.setOnClickListener(listener);
+        return button;
+    }
+
+    private void addButton(LinearLayout col, String text, View.OnClickListener listener) {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.setMargins(0, dp(4), 0, dp(4));
+        col.addView(gold(text, listener), lp);
+    }
+}
