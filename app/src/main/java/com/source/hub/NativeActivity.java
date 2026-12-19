@@ -26,7 +26,7 @@ import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
 import android.speech.tts.Voice;
-import android.text.Editable;
+import android.text.InputType;
 import android.text.TextWatcher;
 import android.util.Base64;
 import android.view.View;
@@ -66,6 +66,8 @@ public class NativeActivity extends Activity {
     private boolean ttsReady;
     private boolean keepListening;
     private boolean meetingMode;
+    private boolean voiceNoteMode;
+    private String speechLang = "en";
     private String voiceName = "";
     private String gitSha = "";
     private float rate = 1f;
@@ -289,8 +291,8 @@ public class NativeActivity extends Activity {
         LinearLayout navRow = new LinearLayout(this);
         navRow.setOrientation(LinearLayout.HORIZONTAL);
         nav.addView(navRow);
-        String[] names = {"Eve", "Memory", "Tasks", "Files", "GitHub", "Build", "Web", "Notes", "Device", "Settings"};
-        String[] tags = {"eve", "memory", "tasks", "files", "github", "build", "web", "notes", "device", "settings"};
+        String[] names = {"Eve", "Memory", "Tasks", "Files", "GitHub", "Build", "Web", "Notes", "Device", "Systems", "Settings"};
+        String[] tags = {"eve", "memory", "tasks", "files", "github", "build", "web", "notes", "device", "systems", "settings"};
         for (int i = 0; i < names.length; i++) {
             String tag = tags[i];
             Button button = gold(names[i], v -> show(tag));
@@ -312,6 +314,7 @@ public class NativeActivity extends Activity {
         addPage(buildWeb(), "web");
         addPage(buildNotes(), "notes");
         addPage(buildDevice(), "device");
+        addPage(buildSystems(), "systems");
         addPage(buildSettings(), "settings");
         app.addView(pages, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         show("eve");
@@ -1584,7 +1587,7 @@ public class NativeActivity extends Activity {
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "en-US");
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es".equals(speechLang) ? "es-US" : "en-US");
         recognizer.setRecognitionListener(new RecognitionListener() {
             @Override public void onReadyForSpeech(Bundle params) { headerStatus.setText(meeting ? "Listening for notes." : "Listening."); }
             @Override public void onBeginningOfSpeech() { stopSpeaking(); }
@@ -1601,7 +1604,11 @@ public class NativeActivity extends Activity {
                 ArrayList<String> list = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 String heard = list == null || list.isEmpty() ? "" : list.get(0);
                 if (heard.length() > 0) {
-                    if (meetingMode) appendMeeting(heard);
+                    if (voiceNoteMode) {
+                        voiceNoteMode = false;
+                        appendFile("voice-note.txt", heard);
+                        headerStatus.setText("Voice note saved.");
+                    } else if (meetingMode) appendMeeting(heard);
                     else {
                         eveAsk.setText(heard);
                         if (handsFree.isChecked()) send();
@@ -1907,6 +1914,106 @@ public class NativeActivity extends Activity {
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
+    }
+
+    private View buildSystems() {
+        LinearLayout col = page();
+        col.addView(label("Voice note, language, cart, flight, deck, and the secure handoff."));
+        addButton(col, "Voice note", v -> {
+            voiceNoteMode = true;
+            startListen(false, false);
+        });
+        addButton(col, "English", v -> setSpeechLang("en"));
+        addButton(col, "Espanol", v -> setSpeechLang("es"));
+        addButton(col, "Check 3 times", v -> checkThree());
+        addButton(col, "1Password", v -> openWeb("https://my.1password.com"));
+        addButton(col, "X", v -> openWeb("https://x.com"));
+        EditText flight = field("Flight search");
+        col.addView(flight);
+        addButton(col, "Flight", v -> flightSearch(flight.getText().toString().trim()));
+        EditText item = field("Cart item");
+        col.addView(item);
+        addButton(col, "Add to cart", v -> {
+            String line = item.getText().toString().trim();
+            if (line.length() == 0) { headerStatus.setText("Type an item."); return; }
+            appendFile("cart.txt", line);
+            headerStatus.setText("Added to cart.");
+        });
+        addButton(col, "Clear cart", v -> {
+            headerStatus.setText(HubStore.write(this, "cart.txt", ""));
+        });
+        addButton(col, "Checkout", v -> approve("checkout", "Checkout needs you for the card. The full number is not stored.", () ->
+                headerStatus.setText("Checkout waiting.\n" + HubStore.read(this, "cart.txt"))));
+        EditText deck = field("One slide per line");
+        col.addView(deck);
+        addButton(col, "Save deck", v -> headerStatus.setText(HubStore.write(this, "deck.txt", deck.getText().toString())));
+        EditText secret = field("Passkey, CAPTCHA, or QR text");
+        secret.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+        col.addView(secret);
+        addButton(col, "Save passkey", v -> saveSecret("passkey", secret));
+        addButton(col, "Save CAPTCHA", v -> saveSecret("captcha", secret));
+        addButton(col, "Save QR", v -> saveSecret("qr", secret));
+        return scroll(col);
+    }
+
+    private void setSpeechLang(String code) {
+        speechLang = "es".equals(code) ? "es" : "en";
+        if (tts != null) tts.setLanguage("es".equals(speechLang) ? new Locale("es", "US") : Locale.US);
+        headerStatus.setText("es".equals(speechLang) ? "Español." : "English.");
+    }
+
+    private void saveSecret(String key, EditText box) {
+        String value = box.getText().toString();
+        if (value.length() == 0) { headerStatus.setText("Type it first."); return; }
+        headerStatus.setText(HubStore.vaultPut(this, key, value));
+        box.setText("");
+    }
+
+    private void flightSearch(String query) {
+        if (query.length() == 0) { headerStatus.setText("Type a flight search."); return; }
+        long now = System.currentTimeMillis();
+        String raw = HubStore.read(this, "flights.txt");
+        String[] parts = raw.length() == 0 ? new String[0] : raw.split("\n");
+        int day = 0;
+        int hour = 0;
+        StringBuilder keep = new StringBuilder();
+        for (String part : parts) {
+            try {
+                long t = Long.parseLong(part.trim());
+                if (now - t >= 86400000L) continue;
+                day++;
+                if (now - t < 3600000L) hour++;
+                if (keep.length() > 0) keep.append("\n");
+                keep.append(t);
+            } catch (Exception ignored) {
+            }
+        }
+        if (hour >= 60 || day >= 200) {
+            headerStatus.setText("Flight search is paused. The limit is 60 an hour and 200 a day.");
+            return;
+        }
+        if (keep.length() > 0) keep.append("\n");
+        keep.append(now);
+        HubStore.write(this, "flights.txt", keep.toString());
+        try {
+            openWeb("https://www.google.com/travel/flights?q=" + java.net.URLEncoder.encode(query, "UTF-8"));
+        } catch (Exception e) {
+            headerStatus.setText("Flight search did not open.");
+        }
+    }
+
+    private void checkThree() {
+        StringBuilder failed = new StringBuilder();
+        for (int pass = 1; pass <= 3; pass++) {
+            if (tts == null) failed.append("Pass ").append(pass).append(": voice missing. ");
+            if (pages == null) failed.append("Pass ").append(pass).append(": screens missing. ");
+        }
+        if (failed.length() == 0) {
+            headerStatus.setText("3 checks clear");
+            speak("Three checks clear.", true);
+        } else {
+            headerStatus.setText(failed.toString());
+        }
     }
 
     private LinearLayout page() {
