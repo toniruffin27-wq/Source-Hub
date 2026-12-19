@@ -47,8 +47,9 @@
   .send { border-color:#F5F5F5; padding:0 1rem 0 1.7rem; font-family:sans-serif; letter-spacing:.08em; }
   .pastwrap { display:flex; justify-content:center; gap:.4rem; margin-top:.45rem; }
   .sheet { position:absolute; left:.6rem; right:.6rem; bottom:.6rem; top:8.5rem; background:rgba(5,5,5,.9); border:1px solid #C0C0C0; border-radius:1.2rem; padding:.8rem; overflow:auto; color:#E8E8E8; }
-  .sheet p, .lock > p { display:none; }
-  .lock > p.noprompt { display:block; position:absolute; width:1px; height:1px; overflow:hidden; clip:rect(0,0,0,0); }
+  .intro { color:#E6E6E6; letter-spacing:.04em; text-align:center; max-width:22rem; margin:0 1rem 1rem; }
+  .sheet p { color:#E4E4E4; }
+  #err { color:#C0C0C0; min-height:1.2rem; }
   .sheet::before, .lock::before {
     content:"";
     position:absolute; right:.6rem; bottom:.6rem; width:9rem; height:9rem; pointer-events:none; opacity:.28;
@@ -80,9 +81,9 @@
     <svg class="mark" style="right:10%;bottom:12%;width:6rem" viewBox="0 0 100 100"><polygon points="50,8 90,38 74,88 26,88 10,38" fill="none" stroke="#C0C0C0"/><polygon points="50,28 72,70 28,70" fill="none" stroke="#C0C0C0"/></svg>
   </div>
   <div id="plasma" style="position:relative;left:auto;top:auto;transform:none;margin-bottom:1rem"></div>
-  <p class="noprompt">Samsung Tab 11. The ring stays whole. Enter the code.</p>
+  <p class="intro">Source Hub. Samsung Tab 11. The ring stays whole.</p>
   <div class="leftp" id="dots" style="margin:.6rem 0"></div>
-  <p id="err" style="color:#a15a3a;min-height:1.2rem"></p>
+  <p id="err"></p>
   <div class="pad" id="pad"></div>
 </section>
 <section class="app hidden" id="home">
