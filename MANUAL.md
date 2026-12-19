@@ -69,7 +69,11 @@ The Change and Fix buttons start this same edit. They do not file a note and cal
 
 `cloud run the check`
 
-Source Hub writes that sentence to `cloud/inbox.txt` in Source-Hub and starts the Cloud computer workflow. That workflow runs on a GitHub-hosted Ubuntu machine. It records the job, runs the app checks, and writes `cloud/outbox.txt`. It does not run a free-form shell command from the chat. It is not a Firecracker machine.
+`browse https://example.com`
+
+`browse https://example.com click Sign in`
+
+Source Hub writes that sentence to `cloud/inbox.txt` in Source-Hub and starts the Cloud computer workflow. That workflow runs on a GitHub-hosted Ubuntu machine. A check records the job, runs the app checks, and writes `cloud/outbox.txt`. A browse line opens that public https page in Playwright, clicks the words you named if you added click, and writes the page text to `cloud/outbox.txt`. It does not run a free-form shell command from the chat. It does not keep the browser logged in after the job ends. It is not a Firecracker machine.
 
 ### Install an app
 
@@ -98,10 +102,10 @@ ollama serve
 Second session:
 
 ```
-ollama pull llama3.2
+ollama pull tinyllama
 ```
 
-Source Hub calls only `http://127.0.0.1:11434/api/chat`.
+Source Hub calls only `http://127.0.0.1:11434/api/chat`, and it asks for the model named tinyllama.
 
 ### Calls, mail, and meetings
 
