@@ -39,6 +39,12 @@
     if (low === "cloud" || low.indexOf("cloud ") === 0) {
       return { handled: true, ready: true, state: state, action: { type: "cloud", text: raw.replace(/^cloud\s*/i, "") || "check" } };
     }
+    var browse = raw.match(/^browse\s+(https:\/\/\S+)(?:\s+click\s+([\s\S]+))?$/i);
+    if (browse) {
+      var click = browse[2] ? browse[2].trim() : "";
+      if (click.length > 80) return { handled: true, say: "That click text is too long.", state: state };
+      return { handled: true, ready: true, state: state, action: { type: "cloud", text: "browse " + browse[1] + (click ? " click " + click : "") } };
+    }
     var mail = raw.match(/^email\s+(\S+@\S+)\s+([\s\S]+)$/i);
     if (mail) return { handled: true, ready: true, state: state, action: { type: "mail", to: mail[1], subject: "Source Hub", body: mail[2] } };
     if (/^file\s+\S+$/i.test(raw) && state.repo) {

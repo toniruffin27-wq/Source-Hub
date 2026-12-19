@@ -21,19 +21,30 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p cloud
-          {
-            echo "Cloud computer ran at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
-            echo
-            if [ -f cloud/inbox.txt ]; then
-              echo "Job:"
-              cat cloud/inbox.txt
-            else
-              echo "No job was waiting."
-            fi
-            echo
-            node tools/check-platform.mjs 1
-            node tools/check-actions.mjs
-          } | tee cloud/outbox.txt
+          job=""
+          if [ -f cloud/inbox.txt ]; then
+            job="$(head -n 1 cloud/inbox.txt | tr -d '\r')"
+          fi
+          if printf '%s' "$job" | grep -Eq '^browse https://'; then
+            npm init -y >/dev/null
+            npm install --no-save playwright
+            npx playwright install --with-deps chromium
+            node tools/browse.mjs
+          else
+            {
+              echo "Cloud computer ran at $(date -u +%Y-%m-%dT%H:%M:%SZ)"
+              echo
+              if [ -f cloud/inbox.txt ]; then
+                echo "Job:"
+                cat cloud/inbox.txt
+              else
+                echo "No job was waiting."
+              fi
+              echo
+              node tools/check-platform.mjs 1
+              node tools/check-actions.mjs
+            } | tee cloud/outbox.txt
+          fi
 
       - name: Save the result
         run: |

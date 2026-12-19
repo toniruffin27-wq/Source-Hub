@@ -1,5 +1,6 @@
 import fs from "fs";
 import vm from "vm";
+import { planBrowse } from "./browse.mjs";
 
 const ctx = {};
 ctx.globalThis = ctx;
@@ -25,5 +26,9 @@ const model = A.parseModel('{"say":"I will edit it.","action":{"type":"edit","re
 assert("model", model.action && model.action.repo === "sourcebots" && model.say === "I will edit it.");
 const sneaky = A.parseModel('{"say":"no","action":{"type":"edit","repo":"sevz","path":"../x","find":"a","replace":"b"}}');
 assert("sneaky", sneaky.action === null);
+assert("browse", A.planCommand("browse https://example.com/docs click Sign in", {}).action.text === "browse https://example.com/docs click Sign in");
+assert("browse-plan", planBrowse("browse https://example.com").ok === true);
+assert("browse-private", planBrowse("browse https://127.0.0.1/secret").ok === false);
+assert("browse-plain", planBrowse("browse http://example.com").ok === false);
 if (failed) process.exit(1);
 console.log("actions clear");
