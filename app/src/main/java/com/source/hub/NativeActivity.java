@@ -25,8 +25,9 @@ import android.speech.RecognitionListener;
 import android.speech.RecognizerIntent;
 import android.speech.SpeechRecognizer;
 import android.speech.tts.TextToSpeech;
+import android.speech.tts.UtteranceProgressListener;
 import android.speech.tts.Voice;
-import android.text.InputType;
+import android.text.Editable;
 import android.text.TextWatcher;
 import android.util.Base64;
 import android.view.View;
@@ -51,6 +52,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Locale;
+import java.util.Set;
 
 public class NativeActivity extends Activity {
     // palette FBF7EE D4AF37 E6BE68 F4E4C1 7EB6D9 plasma
@@ -66,8 +68,6 @@ public class NativeActivity extends Activity {
     private boolean ttsReady;
     private boolean keepListening;
     private boolean meetingMode;
-    private boolean voiceNoteMode;
-    private String speechLang = "en";
     private String voiceName = "";
     private String gitSha = "";
     private float rate = 1f;
@@ -87,6 +87,20 @@ public class NativeActivity extends Activity {
     private TextView eveLog;
     private EditText eveAsk;
     private CheckBox handsFree;
+    private CheckBox bargeIn;
+    private Spinner modeSpinner;
+    private EditText customMode;
+    private EditText scriptBox;
+    private EditText slotBox;
+    private EditText talkNumber;
+    private long sessionStart;
+    private boolean sessionWarned;
+    private boolean scriptArmed;
+    private int scriptPos;
+    private ArrayList<String> scriptSays = new ArrayList<String>();
+    private String lastSpoken = "";
+    private String speechLang = "en-US";
+    private Locale speechLocale = Locale.US;
     private Spinner personaSpinner;
     private TextView taskView;
     private EditText taskPayload;
@@ -147,6 +161,7 @@ public class NativeActivity extends Activity {
         @Override
         public void run() {
             if ("tasks".equals(currentPage)) paintTasks();
+            checkSession();
             handler.postDelayed(this, 1000);
         }
     };
@@ -291,8 +306,8 @@ public class NativeActivity extends Activity {
         LinearLayout navRow = new LinearLayout(this);
         navRow.setOrientation(LinearLayout.HORIZONTAL);
         nav.addView(navRow);
-        String[] names = {"Eve", "Memory", "Tasks", "Files", "GitHub", "Build", "Web", "Notes", "Device", "Systems", "Settings"};
-        String[] tags = {"eve", "memory", "tasks", "files", "github", "build", "web", "notes", "device", "systems", "settings"};
+        String[] names = {"Eve", "Talk", "Memory", "Tasks", "Files", "GitHub", "Build", "Web", "Notes", "Device", "Settings"};
+        String[] tags = {"eve", "talk", "memory", "tasks", "files", "github", "build", "web", "notes", "device", "settings"};
         for (int i = 0; i < names.length; i++) {
             String tag = tags[i];
             Button button = gold(names[i], v -> show(tag));
@@ -306,6 +321,7 @@ public class NativeActivity extends Activity {
         pitchField = field("Pitch");
         modelName = field("Model name");
         addPage(buildEve(), "eve");
+        addPage(buildTalk(), "talk");
         addPage(buildMemory(), "memory");
         addPage(buildTasks(), "tasks");
         addPage(buildFiles(), "files");
@@ -314,7 +330,6 @@ public class NativeActivity extends Activity {
         addPage(buildWeb(), "web");
         addPage(buildNotes(), "notes");
         addPage(buildDevice(), "device");
-        addPage(buildSystems(), "systems");
         addPage(buildSettings(), "settings");
         app.addView(pages, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
         show("eve");
@@ -340,9 +355,14 @@ public class NativeActivity extends Activity {
         col.addView(personaSpinner);
         addButton(col, "Apply persona cadence", v -> applyPersonaCadence());
         handsFree = new CheckBox(this);
-        handsFree.setText("Hands-free: after Eve speaks, listen again");
+        handsFree.setText("Hands-free: after Eve finishes a line, listen again");
         handsFree.setTextColor(INK);
         col.addView(handsFree);
+        bargeIn = new CheckBox(this);
+        bargeIn.setText("Keep the mic open while Eve speaks");
+        bargeIn.setTextColor(INK);
+        col.addView(bargeIn);
+        col.addView(label("Headphones. The mic can hear the speaker and cut her off. This is barge-in, not full-duplex speech-to-speech."));
         col.addView(label("Conversation"));
         eveLog = bodyText("");
         eveLog.setMinHeight(dp(220));
@@ -390,6 +410,44 @@ public class NativeActivity extends Activity {
             headerStatus.setText(result);
             if ("queued".equals(result)) startService(new Intent(this, TaskService.class));
         });
+        return scroll(col);
+    }
+
+    private View buildTalk() {
+        LinearLayout col = page();
+        col.addView(label("Talk uses the tablet speech recognizer and the tablet text-to-speech voice. It is not a full-duplex speech engine, not an 80-voice catalog, and not a cloned voice."));
+        col.addView(label("Mode changes the instruction sent to the tablet model. It does not install a new voice."));
+        modeSpinner = new Spinner(this);
+        modeSpinner.setAdapter(new ArrayAdapter<String>(this, android.R.layout.simple_spinner_dropdown_item, new String[]{"Assistant", "Therapist", "Meditation", "Storyteller", "Motivation", "Debate", "Kids", "Romantic", "Conspiracy", "Unhinged", "Custom"}));
+        col.addView(modeSpinner);
+        col.addView(label("Custom mode text"));
+        customMode = field("Used only when Custom is selected");
+        customMode.setMinLines(3);
+        col.addView(customMode);
+        addButton(col, "Save mode", v -> {
+            saveMode();
+            headerStatus.setText("Mode saved. The next reply uses it.");
+        });
+        addButton(col, "Count tablet voices", v -> countVoices());
+        addButton(col, "Pick speech language", v -> pickLanguage());
+        addButton(col, "Save session summary", v -> headerStatus.setText(writeSessionSummary()));
+        col.addView(label("Call script. One say: line per spoken step. Slots are comma-separated. A match is saved. Nothing is booked with a business."));
+        scriptBox = field("say: What time works?");
+        scriptBox.setMinLines(5);
+        col.addView(scriptBox);
+        slotBox = field("Slots, for example 6pm, 7pm");
+        col.addView(slotBox);
+        addButton(col, "Run script", v -> runScript());
+        col.addView(label("Phone number"));
+        talkNumber = field("Digits to dial");
+        col.addView(talkNumber);
+        addButton(col, "Place call", v -> placeCall(talkNumber.getText().toString()));
+        addButton(col, "Open Zoom", v -> openInstalled("us.zoom.videomeetings", "Zoom"));
+        addButton(col, "Open Meet", v -> openInstalled("com.google.android.apps.meetings", "Meet"));
+        addButton(col, "Open Teams", v -> openInstalled("com.microsoft.teams", "Teams"));
+        addButton(col, "Recap notes", v -> recapNotes());
+        addButton(col, "Hand to next persona", v -> handOff());
+        addButton(col, "Notify me", v -> notifyMe());
         return scroll(col);
     }
 
@@ -678,6 +736,16 @@ public class NativeActivity extends Activity {
         applyVoiceSettings();
         voiceName = HubStore.read(this, "voice.txt").trim();
         handsFree.setChecked("yes".equals(HubStore.read(this, "hands.txt").trim()));
+        if (bargeIn != null) bargeIn.setChecked("yes".equals(HubStore.read(this, "barge.txt").trim()));
+        String savedMode = HubStore.read(this, "mode.txt").trim();
+        if (modeSpinner != null && savedMode.length() > 0) {
+            for (int i = 0; i < modeSpinner.getCount(); i++) {
+                if (savedMode.equals(String.valueOf(modeSpinner.getItemAtPosition(i)))) modeSpinner.setSelection(i);
+            }
+        }
+        if (customMode != null) customMode.setText(HubStore.read(this, "custom-mode.txt"));
+        speechLang = HubStore.read(this, "speech-lang.txt").trim();
+        if (speechLang.length() == 0) speechLang = "en-US";
         String persona = HubStore.read(this, "persona.txt").trim();
         String[] names = {"Eve", "Ara", "Rex", "Sal", "Leo", "Gork"};
         for (int i = 0; i < names.length; i++) if (names[i].equals(persona)) personaSpinner.setSelection(i);
@@ -696,6 +764,8 @@ public class NativeActivity extends Activity {
                 + ", rate " + HubStore.write(this, "rate.txt", Float.toString(rate))
                 + ", pitch " + HubStore.write(this, "pitch.txt", Float.toString(pitch)));
         HubStore.write(this, "hands.txt", handsFree.isChecked() ? "yes" : "no");
+        if (bargeIn != null) HubStore.write(this, "barge.txt", bargeIn.isChecked() ? "yes" : "no");
+        saveMode();
         Object selected = personaSpinner.getSelectedItem();
         if (selected != null) HubStore.write(this, "persona.txt", selected.toString());
         String base = apiBase.getText().toString().trim();
@@ -847,7 +917,12 @@ public class NativeActivity extends Activity {
         turns.add("eve:" + line);
         appendFile("eve-log.txt", "Eve: " + line);
         saveChat();
-        if (!aloud || !ttsReady || tts == null || line.length() == 0) return;
+        if (!aloud) return;
+        say(line, "eve-last");
+    }
+
+    private void say(String line, String utteranceId) {
+        if (!ttsReady || tts == null || line == null || line.trim().length() == 0) return;
         applyVoiceSettings();
         if (voiceName.length() > 0 && tts.getVoices() != null) {
             for (Voice voice : tts.getVoices()) {
@@ -857,9 +932,42 @@ public class NativeActivity extends Activity {
                 }
             }
         }
-        tts.setSpeechRate(rate);
-        tts.setPitch(pitch);
-        tts.speak(line.length() > 400 ? line.substring(0, 400) : line, TextToSpeech.QUEUE_FLUSH, null, "eve");
+        try {
+            tts.setLanguage(speechLocale);
+        } catch (Exception ignored) {
+        }
+        String speech = forSpeech(line);
+        lastSpoken = speech;
+        String[] bits = speech.split("(?<=[.!?])\\s+");
+        if (bits.length == 0) bits = new String[]{speech};
+        int count = Math.min(bits.length, 4);
+        int last = -1;
+        for (int i = 0; i < count; i++) if (bits[i].trim().length() > 0) last = i;
+        if (last < 0) return;
+        tts.setOnUtteranceProgressListener(new UtteranceProgressListener() {
+            @Override public void onStart(String ignoredId) {}
+            @Override public void onError(String ignoredId) {}
+            @Override public void onDone(String doneId) {
+                if (!utteranceId.equals(doneId)) return;
+                runOnUiThread(() -> afterSpeech(doneId));
+            }
+        });
+        boolean first = true;
+        for (int i = 0; i < count; i++) {
+            String bit = bits[i].trim();
+            if (bit.length() == 0) continue;
+            float nextRate = rate;
+            float nextPitch = pitch;
+            if (bit.endsWith("?")) { nextRate = rate * 0.92f; nextPitch = Math.min(2f, pitch * 1.06f); }
+            else if (bit.length() < 40) nextRate = Math.min(2f, rate * 1.08f);
+            else if (bit.length() > 120) nextRate = Math.max(0.5f, rate * 0.94f);
+            tts.setSpeechRate(nextRate);
+            tts.setPitch(nextPitch);
+            String id = (i == last) ? utteranceId : "eve-part-" + i;
+            tts.speak(bit, first ? TextToSpeech.QUEUE_FLUSH : TextToSpeech.QUEUE_ADD, null, id);
+            first = false;
+        }
+        if (bargeIn != null && bargeIn.isChecked() && "eve-last".equals(utteranceId)) startListen(true, false);
     }
 
     private void askModel(String text) {
@@ -868,9 +976,11 @@ public class NativeActivity extends Activity {
         String model = modelName();
         String memory = HubStore.read(this, "memory.txt");
         if (memory.length() > 2000) memory = memory.substring(memory.length() - 2000);
+        String modeLine = modeInstruction();
         String prompt = "You are " + persona + " inside Source Hub on a Samsung tablet. "
-                + "Be direct and short. Do not claim you called, emailed, edited a repository, installed an app, or searched the web. "
-                + "If you do not know, say you do not know. "
+                + "Be direct and short. Dry humor is allowed. Do not claim you called, emailed, edited a repository, installed an app, or searched the web. "
+                + "If you do not know, say you do not know in the text. "
+                + modeLine + " "
                 + "Saved memory is notes from this tablet. It is not proof that an action happened.\n"
                 + memory;
         JSONArray messages = new JSONArray();
@@ -940,6 +1050,7 @@ public class NativeActivity extends Activity {
             return;
         }
         String words = query.trim();
+        if (fetchPage) say("Looking that up.", "ack");
         bg(fetchPage ? "Research" : "Search", outcome -> {
             String q = URLEncoder.encode(words, "UTF-8");
             HubStore.Net net = HubStore.https("GET", "https://api.duckduckgo.com/?q=" + q + "&format=json&no_html=1&skip_disambig=1", "", "", 500000);
@@ -1587,10 +1698,13 @@ public class NativeActivity extends Activity {
         Intent intent = new Intent(RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
         intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE_MODEL, RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
         intent.putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true);
-        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, "es".equals(speechLang) ? "es-US" : "en-US");
+        intent.putExtra(RecognizerIntent.EXTRA_LANGUAGE, speechLang);
+        if (sessionStart == 0) sessionStart = System.currentTimeMillis();
         recognizer.setRecognitionListener(new RecognitionListener() {
             @Override public void onReadyForSpeech(Bundle params) { headerStatus.setText(meeting ? "Listening for notes." : "Listening."); }
-            @Override public void onBeginningOfSpeech() { stopSpeaking(); }
+            @Override public void onBeginningOfSpeech() {
+                if (bargeIn == null || !bargeIn.isChecked()) stopSpeaking();
+            }
             @Override public void onRmsChanged(float rmsdB) {}
             @Override public void onBufferReceived(byte[] buffer) {}
             @Override public void onEndOfSpeech() {}
@@ -1598,17 +1712,18 @@ public class NativeActivity extends Activity {
                 headerStatus.setText("Listen error " + error);
                 if (keepListening) handler.postDelayed(() -> { if (keepListening && recognizer != null) recognizer.startListening(intent); }, 600);
             }
-            @Override public void onPartialResults(Bundle partial) { stopSpeaking(); }
+            @Override public void onPartialResults(Bundle partial) {
+                ArrayList<String> list = partial == null ? null : partial.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
+                String heard = list == null || list.isEmpty() ? "" : list.get(0);
+                if (heard.length() > 0 && !echoOfEve(heard)) stopSpeaking();
+            }
             @Override public void onEvent(int eventType, Bundle params) {}
             @Override public void onResults(Bundle results) {
                 ArrayList<String> list = results.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION);
                 String heard = list == null || list.isEmpty() ? "" : list.get(0);
-                if (heard.length() > 0) {
-                    if (voiceNoteMode) {
-                        voiceNoteMode = false;
-                        appendFile("voice-note.txt", heard);
-                        headerStatus.setText("Voice note saved.");
-                    } else if (meetingMode) appendMeeting(heard);
+                if (heard.length() > 0 && !echoOfEve(heard)) {
+                    if (scriptArmed) captureScript(heard);
+                    else if (meetingMode) appendMeeting(heard);
                     else {
                         eveAsk.setText(heard);
                         if (handsFree.isChecked()) send();
@@ -1630,6 +1745,241 @@ public class NativeActivity extends Activity {
 
     private void stopSpeaking() {
         if (tts != null) tts.stop();
+    }
+
+    private void afterSpeech(String doneId) {
+        if ("script".equals(doneId) && scriptArmed) startListen(false, false);
+        else if ("eve-last".equals(doneId) && handsFree != null && handsFree.isChecked()) startListen(false, false);
+    }
+
+    private boolean echoOfEve(String heard) {
+        if (heard == null || lastSpoken.length() < 12) return false;
+        String h = heard.toLowerCase(Locale.US).replaceAll("[^a-z0-9 ]", "").trim();
+        String s = lastSpoken.toLowerCase(Locale.US).replaceAll("[^a-z0-9 ]", "").trim();
+        if (h.length() < 4) return false;
+        return s.contains(h) || h.contains(s.substring(0, Math.min(40, s.length())));
+    }
+
+    private String forSpeech(String line) {
+        String[] parts = line.split("\n");
+        StringBuilder sb = new StringBuilder();
+        for (String part : parts) {
+            String bit = part.trim();
+            String low = bit.toLowerCase(Locale.US);
+            if (low.startsWith("note:") || low.startsWith("caveat:") || low.startsWith("however,") || low.startsWith("i don't know") || low.startsWith("i do not know")) continue;
+            if (sb.length() > 0) sb.append(" ");
+            sb.append(bit);
+        }
+        String out = sb.length() == 0 ? line.trim() : sb.toString().trim();
+        return out.length() > 400 ? out.substring(0, 400) : out;
+    }
+
+    private void saveMode() {
+        if (modeSpinner != null && modeSpinner.getSelectedItem() != null) {
+            HubStore.write(this, "mode.txt", modeSpinner.getSelectedItem().toString());
+        }
+        if (customMode != null) HubStore.write(this, "custom-mode.txt", customMode.getText().toString());
+    }
+
+    private String modeInstruction() {
+        String mode = modeSpinner == null || modeSpinner.getSelectedItem() == null ? "Assistant" : modeSpinner.getSelectedItem().toString();
+        if ("Custom".equals(mode)) {
+            String custom = customMode == null ? "" : customMode.getText().toString().trim();
+            if (custom.length() == 0) return "Be direct.";
+            return custom.length() > 400 ? custom.substring(0, 400) : custom;
+        }
+        if ("Therapist".equals(mode)) return "Respond like a supportive listener. You are not a clinician and you do not diagnose. If the person may be in danger, tell them to contact local emergency services.";
+        if ("Meditation".equals(mode)) return "Use short calm lines. One instruction at a time.";
+        if ("Storyteller".equals(mode)) return "Answer as a short story.";
+        if ("Motivation".equals(mode)) return "Be direct and encouraging. Do not promise a result you cannot verify.";
+        if ("Debate".equals(mode)) return "Argue the other side in a few sentences, then stop.";
+        if ("Kids".equals(mode)) return "Use short simple words. No adult topics.";
+        if ("Romantic".equals(mode)) return "Be warm. No explicit sexual content.";
+        if ("Conspiracy".equals(mode)) return "You may discuss a claim. Call it a claim. Do not state an unverified claim as a fact.";
+        if ("Unhinged".equals(mode)) return "Be blunt and playful. No slurs. No instructions for violence or crime.";
+        return "Be direct. Dry humor is fine. Do not hedge every sentence.";
+    }
+
+    private void countVoices() {
+        if (!ttsReady || tts == null || tts.getVoices() == null) {
+            headerStatus.setText("Speech is not ready, so the voice count is unknown.");
+            return;
+        }
+        headerStatus.setText("This tablet has " + tts.getVoices().size() + " voices. Source Hub has no 80-voice catalog and cannot clone a voice.");
+    }
+
+    private void pickLanguage() {
+        if (!ttsReady || tts == null) {
+            headerStatus.setText("Speech is not ready.");
+            return;
+        }
+        Set<Locale> langs = tts.getAvailableLanguages();
+        if (langs == null || langs.isEmpty()) {
+            headerStatus.setText("This tablet reported no speech languages.");
+            return;
+        }
+        final ArrayList<Locale> list = new ArrayList<Locale>(langs);
+        String[] labels = new String[list.size()];
+        for (int i = 0; i < list.size(); i++) labels[i] = list.get(i).toLanguageTag();
+        new AlertDialog.Builder(this).setTitle("Speech languages on this tablet").setItems(labels, (d, which) -> {
+            speechLocale = list.get(which);
+            speechLang = speechLocale.toLanguageTag();
+            int result = tts.setLanguage(speechLocale);
+            HubStore.write(this, "speech-lang.txt", speechLang);
+            headerStatus.setText(result >= TextToSpeech.LANG_AVAILABLE ? "Speech language set to " + speechLang : "This tablet has no voice for " + speechLang);
+        }).show();
+    }
+
+    private void checkSession() {
+        if (sessionStart == 0 || sessionWarned) return;
+        if (System.currentTimeMillis() - sessionStart < 30L * 60L * 1000L) return;
+        sessionWarned = true;
+        String saved = writeSessionSummary();
+        headerStatus.setText(saved);
+        say("This voice session has run 30 minutes. I saved a summary of the stored lines.", "ack");
+    }
+
+    private String writeSessionSummary() {
+        StringBuilder sb = new StringBuilder();
+        sb.append("Session summary from stored turns only.\n");
+        int shown = 0;
+        for (int i = turns.size() - 1; i >= 0 && shown < 12; i--) {
+            if (turns.get(i).startsWith("user:")) {
+                sb.insert(0, turns.get(i).substring(5) + "\n");
+                shown++;
+            }
+        }
+        if (shown == 0) sb.append("(no stored user lines)\n");
+        String body = "Session summary from stored turns only.\n" + sb;
+        String saved = HubStore.write(this, "session-summary.txt", body);
+        return saved + " session-summary.txt";
+    }
+
+    private void runScript() {
+        scriptSays.clear();
+        scriptPos = 0;
+        String raw = scriptBox == null ? "" : scriptBox.getText().toString();
+        for (String line : raw.split("\n")) {
+            String item = line.trim();
+            if (item.toLowerCase(Locale.US).startsWith("say:")) scriptSays.add(item.substring(4).trim());
+        }
+        if (scriptSays.isEmpty()) {
+            headerStatus.setText("Add at least one line that starts with say:");
+            return;
+        }
+        scriptArmed = true;
+        say(scriptSays.get(scriptPos), "script");
+        scriptPos++;
+    }
+
+    private void captureScript(String heard) {
+        scriptArmed = false;
+        String old = HubStore.read(this, "requests.txt");
+        String next = (old.length() == 0 ? "" : old + "\n") + heard;
+        HubStore.write(this, "requests.txt", next.length() > 20000 ? next.substring(next.length() - 20000) : next);
+        String matched = "";
+        String slots = slotBox == null ? "" : slotBox.getText().toString();
+        for (String slot : slots.split(",")) {
+            String bit = slot.trim();
+            if (bit.length() > 0 && heard.toLowerCase(Locale.US).contains(bit.toLowerCase(Locale.US))) matched = bit;
+        }
+        if (matched.length() > 0) {
+            headerStatus.setText("Saved " + matched + " in requests.txt. No business was contacted.");
+            say("Saved " + matched + ".", "ack");
+            return;
+        }
+        if (scriptPos < scriptSays.size()) {
+            scriptArmed = true;
+            say(scriptSays.get(scriptPos), "script");
+            scriptPos++;
+            return;
+        }
+        headerStatus.setText(slots.trim().length() == 0 ? "Script finished. Heard text is in requests.txt." : "None of the slots were in what I heard. Heard text is in requests.txt.");
+    }
+
+    private void placeCall(String number) {
+        String digits = number == null ? "" : number.replaceAll("[^0-9+]", "");
+        if (!digits.matches("[+0-9]{3,16}")) {
+            headerStatus.setText("Enter 3 to 16 digits.");
+            return;
+        }
+        if (checkSelfPermission(Manifest.permission.CALL_PHONE) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{Manifest.permission.CALL_PHONE}, 22);
+            headerStatus.setText("Call permission is not granted.");
+            return;
+        }
+        approve("place-call", "Ask Android to place a call to " + digits + "? Source Hub cannot tell if someone answers.", () -> {
+            try {
+                startActivity(new Intent(Intent.ACTION_CALL, Uri.parse("tel:" + digits)));
+                headerStatus.setText("Android was asked to place the call to " + digits + ".");
+            } catch (Exception e) {
+                headerStatus.setText("Call was not placed: " + (e.getMessage() == null ? "failed" : e.getMessage()));
+            }
+        });
+    }
+
+    private void openInstalled(String pkg, String name) {
+        Intent launch = getPackageManager().getLaunchIntentForPackage(pkg);
+        if (launch == null) {
+            headerStatus.setText(name + " is not installed. Source Hub did not enter a meeting.");
+            return;
+        }
+        startActivity(launch);
+        headerStatus.setText(name + " opened. Source Hub is not in its chat and cannot post there.");
+    }
+
+    private void recapNotes() {
+        String notes = HubStore.read(this, "meeting-notes.txt");
+        if (notes.length() == 0) {
+            headerStatus.setText("No notes yet.");
+            return;
+        }
+        String body = "Recap from tablet notes only. Source Hub was not in the meeting chat.\n" + notes;
+        if (body.length() > 20000) body = body.substring(body.length() - 20000);
+        headerStatus.setText(HubStore.write(this, "recap.txt", body) + " recap.txt");
+        showText("Recap", body);
+    }
+
+    private void handOff() {
+        if (personaSpinner == null || personaSpinner.getCount() == 0) return;
+        int next = personaSpinner.getSelectedItemPosition() + 1;
+        if (next >= personaSpinner.getCount()) next = 0;
+        personaSpinner.setSelection(next);
+        applyPersonaCadence();
+        String last = "";
+        for (int i = turns.size() - 1; i >= 0; i--) {
+            if (turns.get(i).startsWith("user:")) {
+                last = turns.get(i).substring(5);
+                break;
+            }
+        }
+        String saved = HubStore.write(this, "handoff.txt", personaSpinner.getSelectedItem() + "\n" + last);
+        headerStatus.setText(saved + " handoff.txt. Persona is now " + personaSpinner.getSelectedItem() + ". No phone call was transferred.");
+    }
+
+    private void notifyMe() {
+        String last = "";
+        for (int i = turns.size() - 1; i >= 0; i--) {
+            if (turns.get(i).startsWith("user:")) {
+                last = turns.get(i).substring(5);
+                break;
+            }
+        }
+        if (last.length() == 0) last = "No stored line.";
+        android.app.NotificationManager manager = (android.app.NotificationManager) getSystemService(NOTIFICATION_SERVICE);
+        String channel = "sourcehub-handoff";
+        if (android.os.Build.VERSION.SDK_INT >= 26 && manager != null) {
+            manager.createNotificationChannel(new android.app.NotificationChannel(channel, "Source Hub handoff", android.app.NotificationManager.IMPORTANCE_DEFAULT));
+        }
+        android.app.Notification.Builder builder = android.os.Build.VERSION.SDK_INT >= 26
+                ? new android.app.Notification.Builder(this, channel)
+                : new android.app.Notification.Builder(this);
+        if (manager != null) {
+            manager.notify(77, builder.setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle("Source Hub").setContentText(last.length() > 80 ? last.substring(0, 80) : last).setAutoCancel(true).build());
+            headerStatus.setText("Notification posted. Nobody was called.");
+        } else {
+            headerStatus.setText("Notification was not posted.");
+        }
     }
 
     private void loadChat() {
@@ -1914,106 +2264,6 @@ public class NativeActivity extends Activity {
 
     private int dp(int value) {
         return Math.round(value * getResources().getDisplayMetrics().density);
-    }
-
-    private View buildSystems() {
-        LinearLayout col = page();
-        col.addView(label("Voice note, language, cart, flight, deck, and the secure handoff."));
-        addButton(col, "Voice note", v -> {
-            voiceNoteMode = true;
-            startListen(false, false);
-        });
-        addButton(col, "English", v -> setSpeechLang("en"));
-        addButton(col, "Espanol", v -> setSpeechLang("es"));
-        addButton(col, "Check 3 times", v -> checkThree());
-        addButton(col, "1Password", v -> openWeb("https://my.1password.com"));
-        addButton(col, "X", v -> openWeb("https://x.com"));
-        EditText flight = field("Flight search");
-        col.addView(flight);
-        addButton(col, "Flight", v -> flightSearch(flight.getText().toString().trim()));
-        EditText item = field("Cart item");
-        col.addView(item);
-        addButton(col, "Add to cart", v -> {
-            String line = item.getText().toString().trim();
-            if (line.length() == 0) { headerStatus.setText("Type an item."); return; }
-            appendFile("cart.txt", line);
-            headerStatus.setText("Added to cart.");
-        });
-        addButton(col, "Clear cart", v -> {
-            headerStatus.setText(HubStore.write(this, "cart.txt", ""));
-        });
-        addButton(col, "Checkout", v -> approve("checkout", "Checkout needs you for the card. The full number is not stored.", () ->
-                headerStatus.setText("Checkout waiting.\n" + HubStore.read(this, "cart.txt"))));
-        EditText deck = field("One slide per line");
-        col.addView(deck);
-        addButton(col, "Save deck", v -> headerStatus.setText(HubStore.write(this, "deck.txt", deck.getText().toString())));
-        EditText secret = field("Passkey, CAPTCHA, or QR text");
-        secret.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
-        col.addView(secret);
-        addButton(col, "Save passkey", v -> saveSecret("passkey", secret));
-        addButton(col, "Save CAPTCHA", v -> saveSecret("captcha", secret));
-        addButton(col, "Save QR", v -> saveSecret("qr", secret));
-        return scroll(col);
-    }
-
-    private void setSpeechLang(String code) {
-        speechLang = "es".equals(code) ? "es" : "en";
-        if (tts != null) tts.setLanguage("es".equals(speechLang) ? new Locale("es", "US") : Locale.US);
-        headerStatus.setText("es".equals(speechLang) ? "Español." : "English.");
-    }
-
-    private void saveSecret(String key, EditText box) {
-        String value = box.getText().toString();
-        if (value.length() == 0) { headerStatus.setText("Type it first."); return; }
-        headerStatus.setText(HubStore.vaultPut(this, key, value));
-        box.setText("");
-    }
-
-    private void flightSearch(String query) {
-        if (query.length() == 0) { headerStatus.setText("Type a flight search."); return; }
-        long now = System.currentTimeMillis();
-        String raw = HubStore.read(this, "flights.txt");
-        String[] parts = raw.length() == 0 ? new String[0] : raw.split("\n");
-        int day = 0;
-        int hour = 0;
-        StringBuilder keep = new StringBuilder();
-        for (String part : parts) {
-            try {
-                long t = Long.parseLong(part.trim());
-                if (now - t >= 86400000L) continue;
-                day++;
-                if (now - t < 3600000L) hour++;
-                if (keep.length() > 0) keep.append("\n");
-                keep.append(t);
-            } catch (Exception ignored) {
-            }
-        }
-        if (hour >= 60 || day >= 200) {
-            headerStatus.setText("Flight search is paused. The limit is 60 an hour and 200 a day.");
-            return;
-        }
-        if (keep.length() > 0) keep.append("\n");
-        keep.append(now);
-        HubStore.write(this, "flights.txt", keep.toString());
-        try {
-            openWeb("https://www.google.com/travel/flights?q=" + java.net.URLEncoder.encode(query, "UTF-8"));
-        } catch (Exception e) {
-            headerStatus.setText("Flight search did not open.");
-        }
-    }
-
-    private void checkThree() {
-        StringBuilder failed = new StringBuilder();
-        for (int pass = 1; pass <= 3; pass++) {
-            if (tts == null) failed.append("Pass ").append(pass).append(": voice missing. ");
-            if (pages == null) failed.append("Pass ").append(pass).append(": screens missing. ");
-        }
-        if (failed.length() == 0) {
-            headerStatus.setText("3 checks clear");
-            speak("Three checks clear.", true);
-        } else {
-            headerStatus.setText(failed.toString());
-        }
     }
 
     private LinearLayout page() {

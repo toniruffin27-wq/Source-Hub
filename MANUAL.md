@@ -197,3 +197,24 @@ This is not a way to build any app you describe. It builds one screen with your 
 - It does not turn a paragraph into a finished multi-screen product.
 - It does not send email by itself.
 - It does not place phone calls.
+
+
+## Talk
+
+Talk is the tablet speech recognizer and the tablet text-to-speech voice. It is not a full-duplex speech engine.
+
+- **Keep the mic open while Eve speaks** leaves the microphone on during speech. If what it hears is not Eve's own line, speech stops. Use headphones, or the speaker will cut her off.
+- **Hands-free** listens again after a spoken line finishes.
+- Research says "Looking that up" while the page request runs, then shows the result.
+- Speech skips lines that start with a caveat. The conversation window keeps the full text.
+- Sentence length changes the speech rate a little. It is still one tablet voice.
+- **Save mode** stores Assistant, Therapist, Meditation, Storyteller, Motivation, Debate, Kids, Romantic, Conspiracy, Unhinged, or Custom. The next model reply uses that instruction. The voice does not change. Therapist is not a clinician. Conspiracy mode must call a claim a claim. Kids mode stays off adult topics.
+- **Count tablet voices** shows how many voices are installed. There is no 80-voice catalog and no voice cloning.
+- **Pick speech language** lists languages this tablet can speak. If it has no voice for that language, the status line says so.
+- After 30 minutes of a voice session, Source Hub writes `session-summary.txt` from stored lines and speaks that it did so. **Save session summary** does that on demand.
+- **Run script** speaks lines that start with `say:`, listens, and appends what it heard to `requests.txt`. If a slot you typed is in the reply, it says it saved that slot. It does not contact a business.
+- **Place call** asks Android to dial the number after you allow it and after call permission. Source Hub cannot tell if someone answers.
+- **Open Zoom**, **Open Meet**, and **Open Teams** open those apps if they are installed. Source Hub does not enter their chat.
+- **Recap notes** writes `recap.txt` from the tablet notes only.
+- **Hand to next persona** changes the persona and writes `handoff.txt`. It does not transfer a live call.
+- **Notify me** posts a notification with the last stored line.
