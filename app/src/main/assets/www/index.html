@@ -406,10 +406,10 @@ function runAction(action) {
   if (action.type === "open" && window.Hub && Hub.browse) { Hub.browse(action.url); say("Opening it."); }
 }
 function callModel(text) {
-  const messages = [{ role:"system", content:"You are Source Hub on the tablet. Reply with one JSON object only. say is one short sentence. action is null, or {type:edit,repo,path,find,replace}, or {type:cloud,text}, or {type:install,repo}, or {type:mail,to,subject,body}, or {type:open,url}. Repos are sevz, sourcebots, great-source-ai, source-music, Source-Hub. Do not claim the action already happened." }];
+  const messages = [{ role:"system", content:"You are Source Hub on the tablet. Reply with one JSON object only. say is one short sentence. action is null, or {type:edit,repo,path,find,replace}, or {type:cloud,text}, or {type:install,repo}, or {type:mail,to,subject,body}, or {type:open,url}. To read a public page, set cloud text to browse https://example.com or browse https://example.com click Sign in. Repos are sevz, sourcebots, great-source-ai, source-music, Source-Hub. Do not claim the action already happened." }];
   log.slice(-8).forEach(function(m){ messages.push({ role: m.who === "me" ? "user" : "assistant", content: m.text }); });
   messages.push({ role:"user", content:text });
-  const body = JSON.stringify({ model: localStorage.getItem("sourceHubModel") || "llama3.2", stream:false, messages:messages });
+  const body = JSON.stringify({ model: localStorage.getItem("sourceHubModel") || "tinyllama", stream:false, messages:messages });
   if (window.Hub && Hub.localModel) {
     try {
       const raw = JSON.parse(Hub.localModel(body));
@@ -477,7 +477,7 @@ function reply(text) {
     }
   }
   const model = callModel(text);
-  if (!model) { say("The model is not running. In Termux: pkg update, pkg install ollama, ollama serve, then ollama pull llama3.2. Until then, say change, the app, the file, find, the old text, replace, the new text."); return; }
+  if (!model) { say("The model is not running. In Termux: pkg update, pkg install ollama, ollama serve, then ollama pull tinyllama. Until then, say change, the app, the file, find, the old text, replace, the new text."); return; }
   const parsed = window.SourceActions ? SourceActions.parseModel(model) : { say: model, action: null };
   if (parsed.action) runAction(parsed.action);
   if (parsed.say) say(parsed.say);
