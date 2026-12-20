@@ -264,4 +264,129 @@ public final class LuxeUi {
         }
         return row;
     }
+
+    public static LinearLayout backHeader(Context c, Theme t, String title, View.OnClickListener onBack) {
+        LinearLayout bar = new LinearLayout(c);
+        bar.setOrientation(LinearLayout.HORIZONTAL);
+        bar.setGravity(Gravity.CENTER_VERTICAL);
+        bar.setPadding(0, dp(c, 2), 0, dp(c, 12));
+
+        TextView backBtn = new TextView(c);
+        backBtn.setText("‹ Back");
+        backBtn.setTextColor(t.accentGold);
+        backBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15f);
+        backBtn.setTypeface(SANS_MEDIUM);
+        backBtn.setPadding(dp(c, 12), dp(c, 7), dp(c, 14), dp(c, 7));
+        GoldTrim bg = new GoldTrim();
+        bg.setColor(translucentSurface(t, 200, 195));
+        bg.setCornerRadius(dp(c, 18f));
+        bg.setStroke(dp(c, 1), t.accentGold);
+        backBtn.setBackground(bg);
+        backBtn.setOnClickListener(onBack);
+
+        LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        bLp.rightMargin = dp(c, 12);
+        bar.addView(backBtn, bLp);
+
+        TextView titleTv = new TextView(c);
+        titleTv.setText(title);
+        titleTv.setTextColor(t.textPrimary);
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 19f);
+        titleTv.setTypeface(SANS_MEDIUM);
+        titleTv.setLetterSpacing(-0.015f);
+        bar.addView(titleTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        return bar;
+    }
+
+    public static LinearLayout settingsRow(Context c, Theme t, String title, String subtitle, String badge, View.OnClickListener onClick) {
+        LinearLayout row = new LinearLayout(c);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setBackground(cardBg(c, t));
+        row.setElevation(dp(c, 1));
+        row.setPadding(dp(c, 16), dp(c, 14), dp(c, 14), dp(c, 14));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.bottomMargin = dp(c, 8);
+        row.setLayoutParams(lp);
+
+        LinearLayout textCol = new LinearLayout(c);
+        textCol.setOrientation(LinearLayout.VERTICAL);
+
+        TextView titleTv = new TextView(c);
+        titleTv.setText(title);
+        titleTv.setTextColor(t.textPrimary);
+        titleTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
+        titleTv.setTypeface(SANS_MEDIUM);
+        titleTv.setLetterSpacing(-0.01f);
+        textCol.addView(titleTv);
+
+        if (subtitle != null && !subtitle.isEmpty()) {
+            TextView subTv = new TextView(c);
+            subTv.setText(subtitle);
+            subTv.setTextColor(t.textSecondary);
+            subTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            subTv.setTypeface(SANS_REGULAR);
+            subTv.setPadding(0, dp(c, 2), 0, 0);
+            textCol.addView(subTv);
+        }
+        row.addView(textCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        if (badge != null && !badge.isEmpty()) {
+            TextView bTv = new TextView(c);
+            bTv.setText(badge);
+            bTv.setTextColor(t.accentGold);
+            bTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            bTv.setTypeface(SANS_MEDIUM);
+            bTv.setPadding(dp(c, 8), 0, dp(c, 6), 0);
+            row.addView(bTv);
+        }
+
+        TextView chev = new TextView(c);
+        chev.setText("›");
+        chev.setTextColor(t.accentGold);
+        chev.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22f);
+        chev.setTypeface(SANS_REGULAR);
+        chev.setPadding(dp(c, 4), 0, dp(c, 2), 0);
+        row.addView(chev);
+
+        row.setClickable(true);
+        row.setFocusable(true);
+        row.setOnClickListener(onClick);
+        return row;
+    }
+
+    public static LinearLayout fileAttachmentCard(Context c, Theme t, BridgeWebClient.FileAttachmentMeta meta,
+                                                  View.OnClickListener onPrimary, View.OnClickListener onShare) {
+        LinearLayout card = new LinearLayout(c);
+        card.setOrientation(LinearLayout.VERTICAL);
+        card.setBackground(cardBg(c, t));
+        card.setElevation(dp(c, 2));
+        card.setPadding(dp(c, 14), dp(c, 12), dp(c, 14), dp(c, 12));
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        lp.topMargin = dp(c, 8);
+        card.setLayoutParams(lp);
+
+        TextView nameTv = new TextView(c);
+        nameTv.setText((meta.isApk() ? "📦 " : "📄 ") + meta.filename);
+        nameTv.setTextColor(t.textPrimary);
+        nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14.5f);
+        nameTv.setTypeface(SANS_MEDIUM);
+        card.addView(nameTv);
+
+        TextView infoTv = new TextView(c);
+        infoTv.setText(BridgeWebClient.formatFileSize(meta.bytes) + "  •  " + meta.contentType);
+        infoTv.setTextColor(t.textSecondary);
+        infoTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
+        infoTv.setPadding(0, dp(c, 2), 0, dp(c, 8));
+        card.addView(infoTv);
+
+        Button primary = goldButton(c, t, meta.isApk() ? "Install APK" : "Open File", true, onPrimary);
+        Button share = goldButton(c, t, "Share", false, onShare);
+        card.addView(buttonRow(c, primary, share));
+        return card;
+    }
+
 }

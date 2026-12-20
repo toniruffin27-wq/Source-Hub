@@ -120,6 +120,23 @@ public class BrowserActivity extends Activity {
             }
         }, "SourceHubRecorder");
 
+        webView.setDownloadListener((dlUrl, ua, cd, mime, len) -> {
+            if (banner != null) banner.setText("●  Downloading file via SourceHub Bridge...");
+            new Thread(() -> {
+                BridgeWebClient.DownloadResult dl = new BridgeWebClient().downloadFileTo(dlUrl, "", new File(HubStore.hubDir(this), "downloads"));
+                runOnUiThread(() -> {
+                    if (dl.ok && dl.file != null) {
+                        if (banner != null) banner.setText("●  Downloaded " + dl.filename + " (" + BridgeWebClient.formatFileSize(dl.bytes) + ")");
+                        Toast.makeText(this, "Downloaded " + dl.filename, Toast.LENGTH_LONG).show();
+                        if (dl.filename.toLowerCase().endsWith(".apk")) {
+                            AppManagerPipeline.launchApkInstallerForFile(this, dl.file);
+                        }
+                    } else {
+                        if (banner != null) banner.setText("●  Download note: " + dl.error);
+                    }
+                });
+            }).start();
+        });
         webView.setWebViewClient(new WebViewClient() {
             @Override
             public boolean shouldOverrideUrlLoading(WebView view, WebResourceRequest request) {
@@ -133,6 +150,11 @@ public class BrowserActivity extends Activity {
             public void onPageFinished(WebView view, String finishedUrl) {
                 urlInput.setText(finishedUrl);
                 if (skills.isRecording()) injectRecorderJs();
+                String pendingHands = getIntent().getStringExtra("hands_actions");
+                if (pendingHands != null && !pendingHands.trim().isEmpty()) {
+                    getIntent().removeExtra("hands_actions");
+                    executeHandsActionsOnWebView(pendingHands);
+                }
             }
         });
 
@@ -151,6 +173,25 @@ public class BrowserActivity extends Activity {
         }
         note(url);
         webView.loadUrl(url);
+    }
+
+    
+    private void executeHandsActionsOnWebView(String handsJson) {
+        if (webView == null || handsJson == null || handsJson.trim().isEmpty()) return;
+        String safeJson = org.json.JSONObject.quote(handsJson);
+        String js = "(function(){try{var acts=JSON.parse(" + safeJson + ");var log=[];"
+                + "for(var i=0;i<acts.length;i++){var a=acts[i]||{};var t=(a.type||'').toLowerCase();"
+                + "if(t==='click'||t==='tap'||t==='touch'){var el=a.selector?document.querySelector(a.selector):null;"
+                + "if(!el&&a.text){var all=document.querySelectorAll('a,button,input[type=submit],[role=button]');var n=a.text.toLowerCase();"
+                + "for(var j=0;j<all.length;j++){if((all[j].innerText||all[j].value||'').toLowerCase().indexOf(n)>=0){el=all[j];break;}}}"
+                + "if(el){el.scrollIntoView({behavior:'smooth',block:'center'});el.click();log.push('clicked:'+(a.text||a.selector));}else{log.push('not-found:'+(a.text||a.selector));}}"
+                + "else if(t==='fill'||t==='type'){var inp=a.selector?document.querySelector(a.selector):document.querySelector('input,textarea');"
+                + "if(inp){inp.value=a.value||a.text||'';inp.dispatchEvent(new Event('input',{bubbles:true}));inp.dispatchEvent(new Event('change',{bubbles:true}));log.push('filled');}}"
+                + "else if(t==='scroll'){window.scrollBy(0,Number(a.y||450));log.push('scrolled');}"
+                + "}return log.join(', ');}catch(e){return 'err:'+e.message;}})();";
+        webView.evaluateJavascript(js, res -> {
+            if (banner != null) banner.setText("●  Browser Hands executed: " + res);
+        });
     }
 
     private void runNextAutomatedStep() {

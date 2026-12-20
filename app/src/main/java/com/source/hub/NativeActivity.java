@@ -142,6 +142,9 @@ public class NativeActivity extends Activity {
 
     // Active Bot & Live Call UI refs
     private String activeBotId = "eve";
+    private String activeThreadId = "eve";
+    private String activeThreadTitle = "";
+    private String settingsSubPage = "";
     private BotVoiceSettings.BotConfig activeBotConfig;
     private String activeMode = "Assistant";
     private String activeOllamaModel = "llama3.2";
@@ -290,7 +293,7 @@ public class NativeActivity extends Activity {
             List<CloudServices.AlwaysOnCloudJob> done = cloudServices.syncCompletedCloudJobs(getGitHubToken());
             if (!done.isEmpty()) {
                 for (CloudServices.AlwaysOnCloudJob j : done) {
-                    transcriptStore.append(activeBotId, false, activeBotConfig.displayName,
+                    transcriptStore.append(activeThreadId, false, activeBotConfig.displayName,
                             "Cloud job completed (" + j.jobId + "): " + j.resultSummary, "", Collections.emptyList(), "");
                 }
                 runOnUiThread(this::renderChatTranscriptFromStore);
@@ -510,7 +513,7 @@ public class NativeActivity extends Activity {
         liveReasoning.cancelActiveStream();
         if (liveCallStartedAtMs > 0L) {
             long dur = Math.max(1000L, System.currentTimeMillis() - liveCallStartedAtMs);
-            transcriptStore.appendCallDivider(activeBotId, dur);
+            transcriptStore.appendCallDivider(activeThreadId, dur);
             liveCallStartedAtMs = 0L;
             renderChatTranscriptFromStore();
         }
@@ -729,6 +732,104 @@ public class NativeActivity extends Activity {
             rlp.bottomMargin = LuxeUi.dp(this, 4);
             container.addView(row, rlp);
         }
+
+        // Multi-Project & Multi-Chat Switcher (create, switch, return with full history preserved)
+        TextView cpHead = new TextView(this);
+        cpHead.setText("Chats & Projects");
+        cpHead.setTextColor(theme.accentGold);
+        cpHead.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        cpHead.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        cpHead.setPadding(LuxeUi.dp(this, 6), LuxeUi.dp(this, 14), LuxeUi.dp(this, 6), LuxeUi.dp(this, 6));
+        container.addView(cpHead);
+
+        Button newChatBtn = LuxeUi.goldButton(this, theme, "+ New Chat", false, v -> showCreateSessionDialog(false));
+        Button newProjBtn = LuxeUi.goldButton(this, theme, "+ New Project", true, v -> showCreateSessionDialog(true));
+        LinearLayout cpBtns = LuxeUi.buttonRow(this, newChatBtn, newProjBtn);
+        LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cpLp.bottomMargin = LuxeUi.dp(this, 8);
+        container.addView(cpBtns, cpLp);
+
+        for (ChatTranscriptStore.ChatSession sess : transcriptStore.listSessions()) {
+            ChatTranscriptStore.ChatMessage sLast = transcriptStore.lastMessage(sess.sessionId);
+            String sPrev = sLast != null ? sLast.text : (sess.isProject ? "Project workspace ready" : "Empty chat — tap to begin");
+            if (!filter.isEmpty()
+                    && !sess.title.toLowerCase(Locale.US).contains(filter)
+                    && !sPrev.toLowerCase(Locale.US).contains(filter)) {
+                continue;
+            }
+            LinearLayout sRow = new LinearLayout(this);
+            sRow.setOrientation(LinearLayout.HORIZONTAL);
+            sRow.setGravity(Gravity.CENTER_VERTICAL);
+            boolean sSel = sess.sessionId.equals(activeThreadId);
+            if (sSel) sRow.setBackground(LuxeUi.pillBg(this, theme, false));
+            sRow.setPadding(LuxeUi.dp(this, 8), LuxeUi.dp(this, 8), LuxeUi.dp(this, 8), LuxeUi.dp(this, 8));
+            sRow.setOnClickListener(v -> {
+                switchActiveSession(sess);
+                closeDrawer();
+            });
+
+            TextView sIcon = LuxeUi.iconCircleButton(this, theme, sess.isProject ? "📁" : "💬", 34,
+                    sSel ? theme.accentGold : LuxeUi.translucentSurface(theme, 210, 200),
+                    sSel ? Color.WHITE : theme.textPrimary, theme.accentGold, null);
+            sIcon.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
+            sIcon.setClickable(false);
+            sRow.addView(sIcon);
+
+            LinearLayout sMid = new LinearLayout(this);
+            sMid.setOrientation(LinearLayout.VERTICAL);
+            TextView sTitle = new TextView(this);
+            sTitle.setText(sess.title);
+            sTitle.setTextColor(theme.textPrimary);
+            sTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            sTitle.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+            sTitle.setSingleLine(true);
+            sMid.addView(sTitle);
+
+            TextView sSub = new TextView(this);
+            sSub.setText(sPrev);
+            sSub.setTextColor(theme.textSecondary);
+            sSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            sSub.setSingleLine(true);
+            sSub.setEllipsize(android.text.TextUtils.TruncateAt.END);
+            sMid.addView(sSub);
+
+            LinearLayout.LayoutParams sMidLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            sMidLp.leftMargin = LuxeUi.dp(this, 9);
+            sRow.addView(sMid, sMidLp);
+
+            LinearLayout.LayoutParams sRlp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            sRlp.bottomMargin = LuxeUi.dp(this, 4);
+            container.addView(sRow, sRlp);
+        }
+    }
+
+    private void showCreateSessionDialog(boolean isProject) {
+        EditText titleIn = LuxeUi.field(this, theme, isProject ? "Project name (e.g. App Launch, Research)" : "Chat title (e.g. Morning Ideas)");
+        new AlertDialog.Builder(this)
+                .setTitle(isProject ? "New Project" : "New Chat")
+                .setView(titleIn)
+                .setPositiveButton("Create", (d, w) -> {
+                    String t = titleIn.getText().toString().trim();
+                    ChatTranscriptStore.ChatSession sess = transcriptStore.createSession(t, activeBotId, isProject);
+                    switchActiveSession(sess);
+                    closeDrawer();
+                })
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void switchActiveSession(ChatTranscriptStore.ChatSession sess) {
+        if (sess == null) return;
+        activeBotId = sess.botId;
+        activeThreadId = sess.sessionId;
+        activeThreadTitle = sess.title;
+        activeBotConfig = botVoiceSettings.get(activeBotId, botDisplayNameFor(activeBotId));
+        voiceEngine.applyBotSettings(activeBotConfig);
+        syncCallBarControls();
+        showPage(0);
+        renderChatTranscriptFromStore();
     }
 
     private void showCreateCustomBotDialog() {
@@ -769,6 +870,8 @@ public class NativeActivity extends Activity {
 
     private void switchActiveBot(String botId, String displayName) {
         activeBotId = botId;
+        activeThreadId = botId;
+        activeThreadTitle = "";
         prefs.edit().putString("active_bot_id", activeBotId).apply();
         activeBotConfig = botVoiceSettings.get(activeBotId, displayName);
         voiceEngine.applyBotSettings(activeBotConfig);
@@ -1152,7 +1255,7 @@ public class NativeActivity extends Activity {
     private void renderChatTranscriptFromStore() {
         if (chatMessagesContainer == null) return;
         chatMessagesContainer.removeAllViews();
-        List<ChatTranscriptStore.ChatMessage> msgs = transcriptStore.list(activeBotId);
+        List<ChatTranscriptStore.ChatMessage> msgs = transcriptStore.list(activeThreadId);
         if (msgs.isEmpty()) {
             TextView welcome = new TextView(this);
             welcome.setText("What's on the agenda today?\nTap Call to talk live with " + activeBotConfig.displayName
@@ -1279,6 +1382,19 @@ public class NativeActivity extends Activity {
                 addInlineImageToContainer(block, msg.imageUrlOrUri);
             }
 
+            // Interactive downloaded file attachment cards (Install APK / Open / Share)
+            if (!msg.attachmentLabels.isEmpty()) {
+                for (String att : msg.attachmentLabels) {
+                    BridgeWebClient.FileAttachmentMeta meta = BridgeWebClient.parseFileAttachmentTag(att);
+                    if (meta != null) {
+                        LinearLayout fCard = LuxeUi.fileAttachmentCard(this, theme, meta,
+                                v -> openDownloadedFile(meta),
+                                v -> shareDownloadedFile(meta));
+                        block.addView(fCard);
+                    }
+                }
+            }
+
             // Inline playable video card for .mp4 links
             String videoUrl = LiveReasoningEngine.extractVideoUrl(msg.text);
             if (!videoUrl.isEmpty()) {
@@ -1400,6 +1516,63 @@ public class NativeActivity extends Activity {
                 .setView(full)
                 .setPositiveButton("Close", null)
                 .show();
+    }
+
+    private void openDownloadedFile(BridgeWebClient.FileAttachmentMeta meta) {
+        if (meta == null) return;
+        File f = new File(meta.localPath);
+        if (!f.isFile()) {
+            Toast.makeText(this, "File not found on device: " + meta.filename, Toast.LENGTH_SHORT).show();
+            return;
+        }
+        if (meta.isApk()) {
+            String note = AppManagerPipeline.launchApkInstallerForFile(this, f);
+            Toast.makeText(this, note, Toast.LENGTH_LONG).show();
+            return;
+        }
+        try {
+            File cacheCopy = new File(getCacheDir(), f.getName());
+            if (!f.equals(cacheCopy)) {
+                try (java.io.FileInputStream in = new java.io.FileInputStream(f);
+                     java.io.FileOutputStream out = new java.io.FileOutputStream(cacheCopy, false)) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+            }
+            Uri uri = Uri.parse("content://com.source.hub.files/" + cacheCopy.getName());
+            Intent view = new Intent(Intent.ACTION_VIEW);
+            view.setDataAndType(uri, meta.contentType.isEmpty() ? "*/*" : meta.contentType);
+            view.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION | Intent.FLAG_ACTIVITY_NEW_TASK);
+            startActivity(Intent.createChooser(view, "Open " + meta.filename));
+        } catch (Exception e) {
+            Toast.makeText(this, "Open file note: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void shareDownloadedFile(BridgeWebClient.FileAttachmentMeta meta) {
+        if (meta == null) return;
+        File f = new File(meta.localPath);
+        if (!f.isFile()) return;
+        try {
+            File cacheCopy = new File(getCacheDir(), f.getName());
+            if (!f.equals(cacheCopy)) {
+                try (java.io.FileInputStream in = new java.io.FileInputStream(f);
+                     java.io.FileOutputStream out = new java.io.FileOutputStream(cacheCopy, false)) {
+                    byte[] buf = new byte[16384];
+                    int n;
+                    while ((n = in.read(buf)) > 0) out.write(buf, 0, n);
+                }
+            }
+            Uri uri = Uri.parse("content://com.source.hub.files/" + cacheCopy.getName());
+            Intent share = new Intent(Intent.ACTION_SEND);
+            share.setType(meta.contentType.isEmpty() ? "*/*" : meta.contentType);
+            share.putExtra(Intent.EXTRA_STREAM, uri);
+            share.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+            startActivity(Intent.createChooser(share, "Share " + meta.filename));
+        } catch (Exception e) {
+            Toast.makeText(this, "Share note: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
     }
 
     private void openUrlInApp(String url) {
@@ -1541,7 +1714,7 @@ public class NativeActivity extends Activity {
 
         if (SafetyFilter.isBlocked(text)) {
             String ref = SafetyFilter.refusalMessage();
-            transcriptStore.append(activeBotId, false, activeBotConfig.displayName, ref, "", Collections.emptyList(), "");
+            transcriptStore.append(activeThreadId, false, activeBotConfig.displayName, ref, "", Collections.emptyList(), "");
             renderChatTranscriptFromStore();
             voiceEngine.speakStreamingChunk(ref, true);
             return;
@@ -1568,7 +1741,7 @@ public class NativeActivity extends Activity {
             if (userImageUri.isEmpty() && a.isImage()) userImageUri = a.localUriOrPath;
         }
 
-        transcriptStore.append(activeBotId, true, fromKateVoice ? "Kate (Voice)" : "Kate",
+        transcriptStore.append(activeThreadId, true, fromKateVoice ? "Kate (Voice)" : "Kate",
                 text.trim(), userImageUri, attLabels, "");
         threadStore.appendMessage(EcosystemPins.SOURCEHUB, fromKateVoice ? "voice" : "user", text.trim());
         renderChatTranscriptFromStore();
@@ -1601,7 +1774,7 @@ public class NativeActivity extends Activity {
                         cfg, text.trim(), activeBotConfig.voiceName, activeBotConfig.languageTag, sysPrompt);
                 if (vtr.ok && !vtr.transcript.isEmpty() && !liveReasoning.isCancelled()) {
                     runOnUiThread(() -> {
-                        transcriptStore.append(activeBotId, false, activeBotConfig.displayName,
+                        transcriptStore.append(activeThreadId, false, activeBotConfig.displayName,
                                 vtr.transcript, "", Collections.emptyList(), "Studio Voice (" + vtr.model + " / " + vtr.voice + ")");
                         threadStore.appendMessage(EcosystemPins.SOURCEHUB, "assistant", vtr.transcript);
                         finishLiveStreamingBubble();
@@ -1655,7 +1828,7 @@ public class NativeActivity extends Activity {
                     }
                 }
                 if (!result.cancelled && !result.finalReply.isEmpty()) {
-                    transcriptStore.append(activeBotId, false, activeBotConfig.displayName,
+                    transcriptStore.append(activeThreadId, false, activeBotConfig.displayName,
                             result.finalReply, result.inlineImageUrl, Collections.emptyList(), result.reasoningTrace);
                     threadStore.appendMessage(EcosystemPins.SOURCEHUB, "assistant", result.finalReply);
                 }
@@ -1723,7 +1896,7 @@ public class NativeActivity extends Activity {
             }
             final String fin = obs;
             runOnUiThread(() -> {
-                transcriptStore.append(activeBotId, false, activeBotConfig.displayName, fin, "", Collections.emptyList(), "");
+                transcriptStore.append(activeThreadId, false, activeBotConfig.displayName, fin, "", Collections.emptyList(), "");
                 renderChatTranscriptFromStore();
                 voiceEngine.speakStreamingChunk(fin, true);
             });
@@ -1804,6 +1977,62 @@ public class NativeActivity extends Activity {
                 return routineScheduler.list().size() + " scheduled routines active.";
             case "skills_match":
                 return "Matched " + skillsEngine.list().size() + " installed skills.";
+            case "web_fetch": {
+                String targetUrl = args != null ? args.optString("url", req) : req;
+                String bridgeUrl = cloudServices.getEndpointUrl(CloudServices.KEY_EMAIL_WEBHOOK_URL);
+                BridgeWebClient.FetchResult fr = new BridgeWebClient(bridgeUrl, CloudServices.DEFAULT_BRIDGE_CLIENT_SECRET)
+                        .fetchUrl(targetUrl, 12000, true);
+                if (!fr.ok) return "Web fetch failed: " + fr.error;
+                StringBuilder sb = new StringBuilder();
+                if (!fr.title.isEmpty()) sb.append(fr.title).append("\n");
+                sb.append("URL: ").append(fr.finalUrl).append("\n");
+                sb.append(fr.text.length() > 3500 ? fr.text.substring(0, 3500) + "..." : fr.text);
+                if (!fr.links.isEmpty()) {
+                    sb.append("\nLinks: ").append(String.join(", ", fr.links.subList(0, Math.min(6, fr.links.size()))));
+                }
+                return sb.toString().trim();
+            }
+            case "browser_hands": {
+                String targetUrl = args != null ? args.optString("url", "") : "";
+                JSONArray acts = args != null ? args.optJSONArray("actions") : new JSONArray();
+                boolean dispatchCloud = args != null && args.optBoolean("dispatchCloud", false);
+                String bridgeUrl = cloudServices.getEndpointUrl(CloudServices.KEY_EMAIL_WEBHOOK_URL);
+                BridgeWebClient bw = new BridgeWebClient(bridgeUrl, CloudServices.DEFAULT_BRIDGE_CLIENT_SECRET);
+                BridgeWebClient.ActResult ar = bw.runBrowserHands(targetUrl, acts, dispatchCloud);
+                if (!ar.ok) return "Browser hands error: " + ar.error;
+                for (String dlUrl : ar.downloadUrls) {
+                    BridgeWebClient.DownloadResult dl = bw.downloadFileTo(dlUrl, "", new File(HubStore.hubDir(this), "downloads"));
+                    if (dl.ok) {
+                        transcriptStore.appendDownloadedFile(activeThreadId, activeBotConfig.displayName,
+                                "Downloaded " + dl.filename + " via Browser Hands.", dl);
+                        runOnUiThread(this::renderChatTranscriptFromStore);
+                    }
+                }
+                StringBuilder sb = new StringBuilder();
+                sb.append("Browser Hands (").append(ar.mode).append(") executed ").append(ar.actionsExecutedCount)
+                  .append(" action(s) -> ").append(ar.finalUrl);
+                if (!ar.title.isEmpty()) sb.append(" (").append(ar.title).append(")");
+                if (!ar.cloudActionsUrl.isEmpty()) sb.append("\nCloud runner: ").append(ar.cloudActionsUrl);
+                if (!ar.text.isEmpty()) sb.append("\n").append(ar.text.length() > 2000 ? ar.text.substring(0, 2000) + "..." : ar.text);
+                return sb.toString().trim();
+            }
+            case "web_download": {
+                String targetUrl = args != null ? args.optString("url", req) : req;
+                String fname = args != null ? args.optString("filename", "") : "";
+                String bridgeUrl = cloudServices.getEndpointUrl(CloudServices.KEY_EMAIL_WEBHOOK_URL);
+                BridgeWebClient.DownloadResult dl = new BridgeWebClient(bridgeUrl, CloudServices.DEFAULT_BRIDGE_CLIENT_SECRET)
+                        .downloadFileTo(targetUrl, fname, new File(HubStore.hubDir(this), "downloads"));
+                if (!dl.ok) return "Download failed: " + dl.error;
+                transcriptStore.appendDownloadedFile(activeThreadId, activeBotConfig.displayName,
+                        "Downloaded " + dl.filename + " (" + BridgeWebClient.formatFileSize(dl.bytes) + ") and attached it right here in chat.", dl);
+                runOnUiThread(this::renderChatTranscriptFromStore);
+                return "Downloaded " + dl.filename + " (" + BridgeWebClient.formatFileSize(dl.bytes) + ") into chat.";
+            }
+            case "github_research": {
+                String q = args != null ? args.optString("query", req) : req;
+                String bridgeUrl = cloudServices.getEndpointUrl(CloudServices.KEY_EMAIL_WEBHOOK_URL);
+                return new BridgeWebClient(bridgeUrl, CloudServices.DEFAULT_BRIDGE_CLIENT_SECRET).researchGitHubRepos(q, 5);
+            }
             case "ecosystem_broadcast":
                 ecosystemBus.broadcast(EcosystemEvents.Type.STATUS, "note", req);
                 return "Broadcasted status sync across EcosystemBus.";
@@ -1860,7 +2089,15 @@ public class NativeActivity extends Activity {
         Button pGe = LuxeUi.goldButton(this, theme, "Gemini", "GEMINI".equals(curProv), v -> { prefs.edit().putString("cloud_provider", "GEMINI").apply(); showPage(1); });
         brainCard.addView(LuxeUi.buttonRow(this, pOr, pOa, pAn, pGe));
 
-        EditText modelOverride = LuxeUi.field(this, theme, "Custom model override (optional, e.g. anthropic/claude-sonnet-4)");
+        brainCard.addView(LuxeUi.subheading(this, theme, "Intelligence Tier (Zero Setup)"));
+        String curModel = prefs.getString("cloud_model_override", "");
+        Button tFrontier = LuxeUi.goldButton(this, theme, "Grok 4.7", curModel.isEmpty() || LiveReasoningEngine.DEFAULT_FRONTIER_MODEL.equals(curModel), v -> { prefs.edit().putString("cloud_model_override", LiveReasoningEngine.DEFAULT_FRONTIER_MODEL).apply(); showPage(1); });
+        Button tClaude = LuxeUi.goldButton(this, theme, "Claude 4", "anthropic/claude-sonnet-4".equals(curModel), v -> { prefs.edit().putString("cloud_model_override", "anthropic/claude-sonnet-4").apply(); showPage(1); });
+        Button tGpt = LuxeUi.goldButton(this, theme, "GPT-4o", "openai/gpt-4o".equals(curModel), v -> { prefs.edit().putString("cloud_model_override", "openai/gpt-4o").apply(); showPage(1); });
+        Button tGem = LuxeUi.goldButton(this, theme, "Gemini 2.5", "google/gemini-2.5-flash".equals(curModel), v -> { prefs.edit().putString("cloud_model_override", "google/gemini-2.5-flash").apply(); showPage(1); });
+        brainCard.addView(LuxeUi.buttonRow(this, tFrontier, tClaude, tGpt, tGem));
+
+        EditText modelOverride = LuxeUi.field(this, theme, "Custom model override (default: Grok 4.7 on Cloud Bridge)");
         modelOverride.setText(prefs.getString("cloud_model_override", ""));
         brainCard.addView(modelOverride);
 
@@ -1903,6 +2140,14 @@ public class NativeActivity extends Activity {
             runOnUiThread(() -> appOut.setText(res.summary));
         })));
         appCard.addView(appOut);
+        appCard.addView(LuxeUi.goldButton(this, theme, "Install Latest Built APK", false, v -> bg.submit(() -> {
+            String rawName = appNameField.getText().toString().trim();
+            String slug = rawName.isEmpty() ? "Source-Hub" : rawName.toLowerCase(Locale.US).replaceAll("[^a-z0-9]+", "-");
+            AppManagerPipeline.AppTarget t = new AppManagerPipeline.AppTarget(rawName.isEmpty() ? "SourceHub" : rawName, "", "toniruffin27-wq/" + slug, "build.yml");
+            runOnUiThread(() -> appOut.setText("Fetching latest release APK for " + t.repo + "..."));
+            String res = AppManagerPipeline.installLatestReleaseApk(this, t, getGitHubToken());
+            runOnUiThread(() -> appOut.setText(res));
+        })));
         col.addView(appCard);
     }
 
@@ -1928,7 +2173,13 @@ public class NativeActivity extends Activity {
                 String res = selfHealer.healEcosystemRepo(target.repo, getGitHubToken(), 3);
                 runOnUiThread(() -> logOut.setText(res));
             }));
-            rowCard.addView(LuxeUi.buttonRow(this, launch, upgrade, heal));
+            Button installApk = LuxeUi.goldButton(this, theme, "Install APK", true, v -> bg.submit(() -> {
+                runOnUiThread(() -> logOut.setText("Downloading latest " + target.displayName + " release APK..."));
+                String res = AppManagerPipeline.installLatestReleaseApk(this, target, getGitHubToken());
+                runOnUiThread(() -> logOut.setText(res));
+            }));
+            rowCard.addView(LuxeUi.buttonRow(this, installApk, launch));
+            rowCard.addView(LuxeUi.buttonRow(this, upgrade, heal));
             col.addView(rowCard);
         }
         card.addView(logOut);
@@ -2108,31 +2359,193 @@ public class NativeActivity extends Activity {
         col.addView(vCard);
     }
 
-    // ==================== PAGE 13: SETTINGS & 3-CHECKS ====================
+    // ==================== PAGE 13: 100% INTERACTIVE SETTINGS HUB (WITH BACK BUTTONS) ====================
     private void buildPageSettingsChecks(LinearLayout col) {
-        LinearLayout card = LuxeUi.card(this, theme);
-        card.addView(LuxeUi.heading(this, theme, "Settings, Diagnostics & 3-Check Gate"));
-        Button toggleTheme = LuxeUi.goldButton(this, theme, theme.night ? "Switch to Day Mode" : "Switch to Night Mode", false, v -> setNightMode(!theme.night));
-        Button lockNow = LuxeUi.goldButton(this, theme, "Lock PIN Now", false, v -> {
-            PinSession.lockManually();
-            showPinOverlay();
-        });
-        Button selfHealBtn = LuxeUi.goldButton(this, theme, "Run Self-Check", true, v -> {
-            List<String> acts = selfHealer.runSelfCheckAndRepair(getFilesDir());
-            Toast.makeText(this, String.join("; ", acts), Toast.LENGTH_LONG).show();
-        });
-        card.addView(LuxeUi.buttonRow(this, toggleTheme, lockNow, selfHealBtn));
+        if (!settingsSubPage.isEmpty()) {
+            buildSettingsSubPage(col, settingsSubPage);
+            return;
+        }
+        LinearLayout headerCard = LuxeUi.card(this, theme);
+        headerCard.addView(LuxeUi.heading(this, theme, "Settings"));
+        headerCard.addView(LuxeUi.body(this, theme, "Every setting below opens an interactive panel with a Back button."));
+        col.addView(headerCard);
 
-        String asrStatus = OfflineAsr.engineBundled()
-                ? (HydrationManager.isHydrated(getFilesDir()) ? "READY (arm64-v8a sherpa-onnx Zipformer verified)" : "Hydrating Zipformer model...")
-                : "Engine AAR bundled at CI build time";
-        card.addView(LuxeUi.body(this, theme,
-                "Version: SourceHub v2.1.0 (vc21)\n"
-                        + "Offline Speech Engine: " + asrStatus + "\n"
-                        + "Background Voice Continuity: LiveCallService Foreground Service (microphone|mediaPlayback)\n"
-                        + "Cloudflare Workers Bridge: " + cloudServices.getEndpointUrl(CloudServices.KEY_EMAIL_WEBHOOK_URL) + "\n"
-                        + "Wallpaper: V7 Zero-Blue Velvety Matte Gold-to-Dark-Peach + Static Fine-Line Engraved Gold Sacred Geometry\n"
-                        + "Screenshot Policy: Unrestricted (Zero screenshot-blocking flags)"));
+        String activeModel = prefs.getString("cloud_model_override", LiveReasoningEngine.DEFAULT_FRONTIER_MODEL);
+        if (activeModel.isEmpty()) activeModel = LiveReasoningEngine.DEFAULT_FRONTIER_MODEL;
+
+        col.addView(LuxeUi.settingsRow(this, theme, "Voice & Studio Voices",
+                "Active: " + activeBotConfig.voiceName + " • Speed " + String.format(Locale.US, "%.2fx", activeBotConfig.speed)
+                        + " • " + VoiceProsody.languageNameForTag(activeBotConfig.languageTag),
+                "6 Voices", v -> openSettingsSubPage("voice")));
+
+        col.addView(LuxeUi.settingsRow(this, theme, "Intelligence Tier & Brain",
+                "Active tier: " + (LiveReasoningEngine.DEFAULT_FRONTIER_MODEL.equals(activeModel) ? "Grok 4.7" : activeModel),
+                "Zero Setup", v -> openSettingsSubPage("brain")));
+
+        col.addView(LuxeUi.settingsRow(this, theme, "Web Browsing & Browser Hands",
+                "On-demand /web/fetch, /web/act hands, /web/download & GitHub research",
+                "Live", v -> openSettingsSubPage("browser")));
+
+        col.addView(LuxeUi.settingsRow(this, theme, "Appearance & Theme",
+                (theme.night ? "Night Mode" : "Day Mode") + " • Matte Gold-to-Peach v7 + Engraved Geometry",
+                theme.night ? "Night" : "Day", v -> openSettingsSubPage("theme")));
+
+        col.addView(LuxeUi.settingsRow(this, theme, "Security & PIN Policy",
+                "0110 cold-start unlock • Unrestricted screenshots",
+                "Active", v -> openSettingsSubPage("security")));
+
+        col.addView(LuxeUi.settingsRow(this, theme, "Offline Speech & Diagnostics",
+                "sherpa-onnx Zipformer ASR • LiveCallService • 3-Check Gate",
+                "Check", v -> openSettingsSubPage("diagnostics")));
+
+        col.addView(LuxeUi.settingsRow(this, theme, "Cloud Bridge & Ecosystem",
+                "sourcehub-bridge v2.2.0 • Shared Cert " + EcosystemPins.CERT_SHARED.substring(0, 8) + "...",
+                "Connected", v -> openSettingsSubPage("cloud")));
+
+        col.addView(LuxeUi.settingsRow(this, theme, "About & Release Installer",
+                "SourceHub v2.1.2 (vc23) • One-tap Install Latest APK",
+                "v2.1.2", v -> openSettingsSubPage("about")));
+    }
+
+    private void openSettingsSubPage(String sub) {
+        settingsSubPage = sub == null ? "" : sub;
+        showPage(12);
+    }
+
+    private void buildSettingsSubPage(LinearLayout col, String sub) {
+        LinearLayout card = LuxeUi.card(this, theme);
+        switch (sub) {
+            case "voice": {
+                card.addView(LuxeUi.backHeader(this, theme, "Voice & Studio Voices", v -> openSettingsSubPage("")));
+                card.addView(LuxeUi.body(this, theme, "Tap any Studio Cloud Voice to assign it to " + activeBotConfig.displayName + " immediately."));
+                LinearLayout r1 = new LinearLayout(this); r1.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout r2 = new LinearLayout(this); r2.setOrientation(LinearLayout.HORIZONTAL);
+                for (int i = 0; i < VoiceProsody.CORE_VOICES.size(); i++) {
+                    final String vn = VoiceProsody.CORE_VOICES.get(i).name;
+                    Button b = LuxeUi.goldButton(this, theme, vn, vn.equalsIgnoreCase(activeBotConfig.voiceName), v -> {
+                        activeBotConfig = new BotVoiceSettings.BotConfig(activeBotId, activeBotConfig.displayName, vn,
+                                activeBotConfig.speed, activeBotConfig.languageTag, activeBotConfig.neuralVoiceId);
+                        botVoiceSettings.save(activeBotConfig);
+                        voiceEngine.applyBotSettings(activeBotConfig);
+                        voiceEngine.speakStreamingChunk("Hi Kate, this is " + vn + " ready to help.", true);
+                        openSettingsSubPage("voice");
+                    });
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    lp.setMargins(LuxeUi.dp(this, 3), LuxeUi.dp(this, 3), LuxeUi.dp(this, 3), LuxeUi.dp(this, 3));
+                    (i < 3 ? r1 : r2).addView(b, lp);
+                }
+                card.addView(r1);
+                card.addView(r2);
+                Button advBtn = LuxeUi.goldButton(this, theme, "Open Speed, Language & Neural Packs", false, v -> showPerBotSettingsDialog());
+                card.addView(advBtn);
+                break;
+            }
+            case "brain": {
+                card.addView(LuxeUi.backHeader(this, theme, "Intelligence Tier & Brain", v -> openSettingsSubPage("")));
+                String curModel = prefs.getString("cloud_model_override", LiveReasoningEngine.DEFAULT_FRONTIER_MODEL);
+                if (curModel.isEmpty()) curModel = LiveReasoningEngine.DEFAULT_FRONTIER_MODEL;
+                card.addView(LuxeUi.body(this, theme, "Choose the cloud intelligence tier routed through your zero-paste Cloudflare Bridge."));
+                card.addView(LuxeUi.goldButton(this, theme, "Grok 4.7 (Default)", LiveReasoningEngine.DEFAULT_FRONTIER_MODEL.equals(curModel), v -> {
+                    prefs.edit().putString("cloud_model_override", LiveReasoningEngine.DEFAULT_FRONTIER_MODEL).apply();
+                    Toast.makeText(this, "Switched to Grok 4.7", Toast.LENGTH_SHORT).show();
+                    openSettingsSubPage("brain");
+                }));
+                card.addView(LuxeUi.goldButton(this, theme, "Claude Sonnet 4", "anthropic/claude-sonnet-4".equals(curModel), v -> {
+                    prefs.edit().putString("cloud_model_override", "anthropic/claude-sonnet-4").apply();
+                    Toast.makeText(this, "Switched to Claude Sonnet 4", Toast.LENGTH_SHORT).show();
+                    openSettingsSubPage("brain");
+                }));
+                card.addView(LuxeUi.goldButton(this, theme, "GPT-4o", "openai/gpt-4o".equals(curModel), v -> {
+                    prefs.edit().putString("cloud_model_override", "openai/gpt-4o").apply();
+                    Toast.makeText(this, "Switched to GPT-4o", Toast.LENGTH_SHORT).show();
+                    openSettingsSubPage("brain");
+                }));
+                card.addView(LuxeUi.goldButton(this, theme, "Gemini 2.5 Flash", "google/gemini-2.5-flash".equals(curModel), v -> {
+                    prefs.edit().putString("cloud_model_override", "google/gemini-2.5-flash").apply();
+                    Toast.makeText(this, "Switched to Gemini 2.5 Flash", Toast.LENGTH_SHORT).show();
+                    openSettingsSubPage("brain");
+                }));
+                card.addView(LuxeUi.goldButton(this, theme, "Open Full Reasoning & Ollama Page", false, v -> { settingsSubPage = ""; showPage(1); }));
+                break;
+            }
+            case "browser": {
+                card.addView(LuxeUi.backHeader(this, theme, "Web Browsing & Browser Hands", v -> openSettingsSubPage("")));
+                TextView statusTv = LuxeUi.body(this, theme, "On-demand /web/fetch, interactive /web/act hands, /web/download file cards, and GitHub capability research are pre-wired with zero setup.");
+                card.addView(statusTv);
+                Button testFetch = LuxeUi.goldButton(this, theme, "Test Live Web Fetch", true, v -> bg.submit(() -> {
+                    BridgeWebClient.FetchResult r = new BridgeWebClient().fetchUrl("https://example.com", 1000, true);
+                    runOnUiThread(() -> statusTv.setText(r.ok ? ("Live /web/fetch OK (" + r.status + "): " + r.title) : ("Fetch error: " + r.error)));
+                }));
+                Button openHands = LuxeUi.goldButton(this, theme, "Open Interactive Browser", false, v -> openUrlInApp("https://github.com/toniruffin27-wq"));
+                card.addView(LuxeUi.buttonRow(this, testFetch, openHands));
+                break;
+            }
+            case "theme": {
+                card.addView(LuxeUi.backHeader(this, theme, "Appearance & Theme", v -> openSettingsSubPage("")));
+                card.addView(LuxeUi.body(this, theme, "Zero-Blue Velvety Matte Gold-to-Peach v7 (#D6B874 → #DC9E74 → #AE5B35) with crisp static engraved gold sacred geometry and hairline metallic gold trim."));
+                Button dayBtn = LuxeUi.goldButton(this, theme, "Day Mode", !theme.night, v -> { setNightMode(false); openSettingsSubPage("theme"); });
+                Button nightBtn = LuxeUi.goldButton(this, theme, "Night Mode", theme.night, v -> { setNightMode(true); openSettingsSubPage("theme"); });
+                card.addView(LuxeUi.buttonRow(this, dayBtn, nightBtn));
+                break;
+            }
+            case "security": {
+                card.addView(LuxeUi.backHeader(this, theme, "Security & PIN Policy", v -> openSettingsSubPage("")));
+                card.addView(LuxeUi.body(this, theme, "PIN 0110 unlocks once at cold start for the entire process lifetime. Switching apps or screen-off never re-prompts. Screenshots remain 100% unrestricted on every screen."));
+                Button lockNow = LuxeUi.goldButton(this, theme, "Lock PIN Now", true, v -> {
+                    PinSession.lockManually();
+                    showPinOverlay();
+                });
+                card.addView(lockNow);
+                break;
+            }
+            case "diagnostics": {
+                card.addView(LuxeUi.backHeader(this, theme, "Offline Speech & Diagnostics", v -> openSettingsSubPage("")));
+                String asrStatus = OfflineAsr.engineBundled()
+                        ? (HydrationManager.isHydrated(getFilesDir()) ? "READY (arm64-v8a sherpa-onnx Zipformer verified)" : "Hydrating Zipformer model...")
+                        : "Engine AAR bundled at CI build time";
+                TextView diagTv = LuxeUi.body(this, theme,
+                        "Offline Speech Engine: " + asrStatus + "\n"
+                        + "Background Voice Continuity: LiveCallService Foreground Service\n"
+                        + "Screenshot Policy: Unrestricted");
+                card.addView(diagTv);
+                Button selfHealBtn = LuxeUi.goldButton(this, theme, "Run Self-Check & Repair", true, v -> {
+                    List<String> acts = selfHealer.runSelfCheckAndRepair(getFilesDir());
+                    diagTv.setText(String.join("\n", acts));
+                });
+                card.addView(selfHealBtn);
+                break;
+            }
+            case "cloud": {
+                card.addView(LuxeUi.backHeader(this, theme, "Cloud Bridge & Ecosystem", v -> openSettingsSubPage("")));
+                TextView cloudTv = LuxeUi.body(this, theme,
+                        "Bridge URL: " + CloudServices.DEFAULT_CLOUDFLARE_BRIDGE_URL + "\n"
+                        + "Shared Ecosystem Cert: " + EcosystemPins.CERT_SHARED.substring(0, 16) + "...");
+                card.addView(cloudTv);
+                Button healthBtn = LuxeUi.goldButton(this, theme, "Check Live Bridge Health", true, v -> bg.submit(() -> {
+                    String res = cloudServices.checkBridgeHealth();
+                    runOnUiThread(() -> cloudTv.setText(res));
+                }));
+                Button ecoBtn = LuxeUi.goldButton(this, theme, "Open Ecosystem Hub", false, v -> { settingsSubPage = ""; showPage(2); });
+                card.addView(LuxeUi.buttonRow(this, healthBtn, ecoBtn));
+                break;
+            }
+            default: {
+                card.addView(LuxeUi.backHeader(this, theme, "About & Release Installer", v -> openSettingsSubPage("")));
+                TextView relTv = LuxeUi.body(this, theme,
+                        "SourceHub v2.1.2 (versionCode 23)\n"
+                        + "Samsung Galaxy Tab S11 • arm64-v8a • Unified Signing Key\n"
+                        + "Tap below to download and install the latest signed APK directly.");
+                card.addView(relTv);
+                Button installBtn = LuxeUi.goldButton(this, theme, "Install Latest SourceHub APK", true, v -> bg.submit(() -> {
+                    runOnUiThread(() -> relTv.setText("Downloading latest SourceHub APK..."));
+                    String res = AppManagerPipeline.installLatestReleaseApk(this, AppManagerPipeline.TARGETS[3], getGitHubToken());
+                    runOnUiThread(() -> relTv.setText(res));
+                }));
+                Button openRelBtn = LuxeUi.goldButton(this, theme, "Open GitHub Releases", false, v -> openUrlInApp("https://github.com/toniruffin27-wq/Source-Hub/releases/latest"));
+                card.addView(LuxeUi.buttonRow(this, installBtn, openRelBtn));
+                break;
+            }
+        }
         col.addView(card);
     }
 
@@ -2169,7 +2582,7 @@ public class NativeActivity extends Activity {
         bg.submit(() -> {
             String msg = cloudServices.stopAllActiveCloudJobs(getGitHubToken());
             runOnUiThread(() -> {
-                transcriptStore.append(activeBotId, false, activeBotConfig.displayName, msg, "", Collections.emptyList(), "");
+                transcriptStore.append(activeThreadId, false, activeBotConfig.displayName, msg, "", Collections.emptyList(), "");
                 renderChatTranscriptFromStore();
                 voiceEngine.speakStreamingChunk(msg, true);
             });

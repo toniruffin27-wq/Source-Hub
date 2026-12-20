@@ -34,7 +34,7 @@ on:
 
 jobs:
   apk:
-    name: Build & Verify Source Hub v2.1.0 APK
+    name: Build & Verify Source Hub v2.1.2 APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -68,6 +68,7 @@ jobs:
           test -s app/src/main/java/com/source/hub/AppScaffolder.java
           test -s app/src/main/java/com/source/hub/LiveCallService.java
           test -s app/src/main/java/com/source/hub/VoiceMeterView.java
+          test -s app/src/main/java/com/source/hub/BridgeWebClient.java
           if grep -rn "FLAG_SECURE" app/src/main/; then
             echo "::error::FLAG_SECURE found in app/src/main/"
             exit 1
@@ -162,7 +163,22 @@ jobs:
           set -euo pipefail
           TAG="${{ steps.apk.outputs.tag }}"
           FILE="${{ steps.apk.outputs.file }}"
-          NOTES="SourceHub v${{ steps.apk.outputs.version }} (vc${{ steps.apk.outputs.code }}) — built from ${GITHUB_SHA} (CI run ${GITHUB_RUN_ID}). Executive chat-first v7 zero-blue suite, LiveReasoningEngine (Cloud Frontier / Ollama / On-Device + ReAct), ExecutiveJudgmentEngine, GitHub-sourced NeuralVoiceLibrary, Per-Bot Voice/Speed/Language, LiveCallService background voice continuity, AppScaffolder new-app creator, and pre-wired Cloudflare Workers bridge."
+          DL_URL="https://github.com/toniruffin27-wq/Source-Hub/releases/download/${TAG}/${FILE}"
+          NOTES=$(cat <<EOF
+## [![Download & Install APK](https://img.shields.io/badge/⬇_DOWNLOAD_%26_INSTALL_APK-SourceHub_${TAG}-C97B50?style=for-the-badge)]($DL_URL)
+
+> **Direct 1-Tap APK Install:** [Download ${FILE}]($DL_URL) — open on your Samsung Galaxy Tab S11 to install directly over your existing SourceHub app (same unified signing cert `74e8ddb4...`).
+
+### What's New in SourceHub v${{ steps.apk.outputs.version }} (vc${{ steps.apk.outputs.code }})
+- **On-Demand Web Browsing & Browser Hands:** Live `/web/fetch`, `/web/act`, and `/web/download` wired through `sourcehub-bridge` v2.2.0 + in-app interactive WebView hands.
+- **Online File Downloads in Chat:** Downloaded files appear as rich interactive attachment cards right inside the scrollable chat feed (Install APK / Open / Share).
+- **Multi-Project & Multi-Chat Switcher:** Start new chats or projects in the sidebar and switch back to any previous chat/project with full history preserved.
+- **Frontier Cloud Intelligence Tier & Natural Eve Dialogue:** Zero-setup Frontier Cloud 4.7 default tier + warm, natural, continuous back-and-forth conversation style + GitHub capability research.
+- **100% Interactive Settings with Back Buttons & Elevated v7 Polish:** Every Settings item opens a real interactive sub-page with a working Back button, plus prominent one-tap **Install APK** buttons on every app & build card.
+
+Built from `${GITHUB_SHA}` (CI run `${GITHUB_RUN_ID}`).
+EOF
+)
           APK_NAME="$FILE"
           APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${APK_NAME}"
           INSTALL_BUTTON="[![Download & Install APK](https://img.shields.io/badge/⬇_DOWNLOAD_%26_INSTALL_APK-${TAG}-C97B50?style=for-the-badge&logo=android&logoColor=white)](${APK_URL})"

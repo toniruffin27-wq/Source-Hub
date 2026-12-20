@@ -167,4 +167,108 @@ public final class ChatTranscriptStore {
             }
         } catch (Exception ignored) {}
     }
+
+    public static final class ChatSession {
+        public final String sessionId;
+        public final String title;
+        public final String botId;
+        public final boolean isProject;
+        public final long updatedAtMs;
+
+        public ChatSession(String sessionId, String title, String botId, boolean isProject, long updatedAtMs) {
+            this.sessionId = sessionId;
+            this.title = title == null || title.trim().isEmpty() ? "Untitled Chat" : title.trim();
+            this.botId = botId == null || botId.trim().isEmpty() ? "eve" : botId.trim().toLowerCase();
+            this.isProject = isProject;
+            this.updatedAtMs = updatedAtMs;
+        }
+    }
+
+    public synchronized List<ChatSession> listSessions() {
+        List<ChatSession> out = new ArrayList<>();
+        File f = new File(dir, "_sessions.json");
+        if (f.isFile()) {
+            try (FileInputStream in = new FileInputStream(f)) {
+                byte[] b = new byte[(int) Math.min(f.length(), 200_000)];
+                int n = in.read(b);
+                if (n > 0) {
+                    JSONArray arr = new JSONArray(new String(b, 0, n, StandardCharsets.UTF_8));
+                    for (int i = 0; i < arr.length(); i++) {
+                        JSONObject o = arr.getJSONObject(i);
+                        out.add(new ChatSession(
+                                o.optString("id"),
+                                o.optString("title"),
+                                o.optString("botId", "eve"),
+                                o.optBoolean("isProject", false),
+                                o.optLong("updatedAt", 0L)));
+                    }
+                }
+            } catch (Exception ignored) {}
+        }
+        return out;
+    }
+
+    public synchronized ChatSession createSession(String title, String botId, boolean isProject) {
+        String cleanBot = normalize(botId);
+        String prefix = isProject ? "proj_" : "chat_";
+        String id = prefix + cleanBot + "_" + System.currentTimeMillis();
+        String safeTitle = (title == null || title.trim().isEmpty())
+                ? (isProject ? "New Project" : "New Chat")
+                : title.trim();
+        ChatSession s = new ChatSession(id, safeTitle, cleanBot, isProject, System.currentTimeMillis());
+        List<ChatSession> all = listSessions();
+        all.add(0, s);
+        saveSessions(all);
+        return s;
+    }
+
+    public synchronized void renameSession(String sessionId, String newTitle) {
+        if (sessionId == null || newTitle == null || newTitle.trim().isEmpty()) return;
+        List<ChatSession> all = listSessions();
+        List<ChatSession> updated = new ArrayList<>();
+        for (ChatSession s : all) {
+            if (s.sessionId.equals(sessionId)) {
+                updated.add(new ChatSession(s.sessionId, newTitle.trim(), s.botId, s.isProject, System.currentTimeMillis()));
+            } else {
+                updated.add(s);
+            }
+        }
+        saveSessions(updated);
+    }
+
+    public synchronized ChatSession getSession(String sessionId) {
+        if (sessionId == null) return null;
+        for (ChatSession s : listSessions()) {
+            if (s.sessionId.equals(sessionId)) return s;
+        }
+        return null;
+    }
+
+    public synchronized ChatMessage appendDownloadedFile(String threadId, String senderLabel, String summaryText,
+                                                         BridgeWebClient.DownloadResult dl) {
+        List<String> tags = new ArrayList<>();
+        if (dl != null && dl.ok) tags.add(dl.toAttachmentTag());
+        String body = (summaryText == null || summaryText.trim().isEmpty())
+                ? ("Downloaded " + (dl != null ? dl.filename : "file") + " (" + (dl != null ? BridgeWebClient.formatFileSize(dl.bytes) : "") + "). Tap below to open or install.")
+                : summaryText.trim();
+        return append(threadId, false, senderLabel, body, "", tags, "");
+    }
+
+    private void saveSessions(List<ChatSession> sessions) {
+        try {
+            JSONArray arr = new JSONArray();
+            for (ChatSession s : sessions) {
+                arr.put(new JSONObject()
+                        .put("id", s.sessionId)
+                        .put("title", s.title)
+                        .put("botId", s.botId)
+                        .put("isProject", s.isProject)
+                        .put("updatedAt", s.updatedAtMs));
+            }
+            try (FileOutputStream out = new FileOutputStream(new File(dir, "_sessions.json"), false)) {
+                out.write(arr.toString().getBytes(StandardCharsets.UTF_8));
+            }
+        } catch (Exception ignored) {}
+    }
+
 }

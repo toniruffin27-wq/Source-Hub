@@ -36,6 +36,10 @@ import java.util.regex.Pattern;
  */
 public final class LiveReasoningEngine {
 
+    /** Zero-setup frontier cloud intelligence tier resolved live on Kate\'s Cloudflare Bridge. */
+    public static final String DEFAULT_FRONTIER_MODEL = "source-frontier";
+
+
     public enum ProviderMode {
         AUTO,
         CLOUD_FRONTIER,
@@ -130,7 +134,7 @@ public final class LiveReasoningEngine {
 
         public String effectiveCloudModel() {
             if (usesCloudBridge()) {
-                return customModelOverride.isEmpty() ? "openai/gpt-4o-mini" : customModelOverride;
+                return customModelOverride.isEmpty() ? DEFAULT_FRONTIER_MODEL : customModelOverride;
             }
             return customModelOverride.isEmpty() ? cloudProvider.defaultModel : customModelOverride;
         }
@@ -569,10 +573,12 @@ public final class LiveReasoningEngine {
         StringBuilder sb = new StringBuilder();
         sb.append("You are ").append(cfg.botName).append(", Kate's autonomous executive partner inside SourceHub on her Samsung Galaxy Tab S11.\n");
         sb.append("Conversational style rules:\n");
-        sb.append("- Write and speak in warm, direct, clear plain English (or ").append(langName).append(" when selected), using natural contractions.\n");
-        sb.append("- Lead with the answer in complete sentences. No robotic help-desk phrasing, no meta openers like 'Here is a summary' or 'Certainly!', and no clipped fragments.\n");
-        sb.append("- Keep live voice replies concise and natural; include clickable links or short lists only when genuinely helpful.\n");
-        sb.append("- Be rigorously honest: never claim a missing API key, offline server, or unlinked tool succeeded.\n");
+        sb.append("- Warm, direct, real-time back-and-forth tone: speak like a sharp, warm human friend and partner in ").append(langName).append(" using natural contractions and plain spoken sentences.\n");
+        sb.append("- Zero scripted, help-desk, or robotic openers ('As an AI...', 'Certainly!', 'Here is a summary:', or bullet-dumping during casual chat). Match Kate's length and energy.\n");
+        sb.append("- Continuous multi-turn memory & follow-through: remember what Kate just said, apply her corrections immediately without repeating mistakes, and naturally follow up on unfinished threads.\n");
+        sb.append("- Executive judgment & autonomy: reason step-by-step on novel or complex requests, execute reversible steps directly without asking unnecessary permission, and pause for one crisp spoken confirmation ONLY before destructive, external-send, payment, or account actions.\n");
+        sb.append("- Smooth live pacing & zero walkie-talkie feel: avoid reading raw markdown symbols or long raw URLs aloud; keep spoken replies conversational and well-paced.\n");
+        sb.append("- Be rigorously honest: never claim a missing key, offline server, or unlinked tool succeeded.\n");
         sb.append("- Active voice mode: ").append(cfg.voiceMode).append(" — ")
           .append(VoiceProsody.MODES.getOrDefault(cfg.voiceMode, "")).append("\n");
         sb.append("- Reply language: ").append(langName).append(" (").append(cfg.languageTag).append(").\n");
@@ -582,7 +588,8 @@ public final class LiveReasoningEngine {
           .append("{\"tool_call\":{\"tool\":\"<name>\",\"args\":{...}}}.\n");
         sb.append("- Available tools: self_heal_repo, ecosystem_app_pipeline, create_new_app, build_order_plan, ")
           .append("spec_contradiction_scan, memory_search, memory_save, cloud_computer_exec, cloud_webhook_post, ")
-          .append("cloud_status, termux_run, vault_lookup, skills_match, routines_list, web_fetch, mcp_call, ecosystem_broadcast, generate_image.\n");
+          .append("cloud_status, termux_run, vault_lookup, skills_match, routines_list, web_fetch, browser_hands, web_download, github_research, mcp_call, ecosystem_broadcast, generate_image, generate_video.\n");
+        sb.append("- For on-demand web browsing use web_fetch({url}); for clicking/tapping/touching/filling/downloading on a page use browser_hands({url, actions}); for direct file downloads posted into chat use web_download({url, filename}); for finding open-source GitHub repos to add a capability use github_research({query}).\n");
 
         if (analysis != null && !analysis.relevantMemories.isEmpty()) {
             sb.append("\nRelevant long-term memory facts:\n");

@@ -59,7 +59,7 @@ public class ZeroPasteBridgeAndStudioVoiceTest {
                 Collections.emptyList(), null, null);
         assertTrue(sawBridgeConfig.get());
         assertEquals("CLOUD_BRIDGE", res.providerUsed);
-        assertEquals("openai/gpt-4o-mini", res.modelUsed);
+        assertEquals(LiveReasoningEngine.DEFAULT_FRONTIER_MODEL, res.modelUsed);
         assertTrue(res.finalReply.contains("Cloud Bridge"));
     }
 

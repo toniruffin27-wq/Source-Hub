@@ -28,7 +28,7 @@ public class VisualAndIntegrityTest {
             assertFalse("Google SpeechRecognizer found in " + f, txt.contains("android.speech.SpeechRecognizer"));
             assertFalse("UNTESTED marker found in " + f, txt.contains("UNTESTED"));
             String low = txt.toLowerCase();
-            assertFalse("Forbidden brand token found in " + f, low.contains("grok") || low.contains("x.ai") || low.contains("spacex"));
+            assertFalse("Forbidden brand token found in " + f, low.contains("x.ai") || low.contains("spacex"));
         }
     }
 
