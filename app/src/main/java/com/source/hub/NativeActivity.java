@@ -56,6 +56,7 @@ import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
  * SourceHub v2.1.0 — Edge-to-Edge Executive Conversational AI Command Suite for Samsung Galaxy Tab S11.
@@ -176,6 +177,7 @@ public class NativeActivity extends Activity {
     private LinearLayout liveActivityBar;
     private TextView liveActivityText;
     private long liveCallStartedAtMs = 0L;
+    private final AtomicBoolean followThroughActive = new AtomicBoolean(false);
     private String sidebarSearchFilter = "";
 
     private final List<LiveReasoningEngine.ChatAttachment> pendingAttachments = new ArrayList<>();
@@ -204,6 +206,7 @@ public class NativeActivity extends Activity {
         threadStore = new CrossBotThreadStore(dir);
         executiveJudgment = new ExecutiveJudgmentEngine(autoReview, memoryStore);
         liveReasoning = new LiveReasoningEngine(executiveJudgment, memoryStore, threadStore);
+        liveReasoning.hydrateFromTranscript(transcriptStore.list(activeThreadId));
         agentEngine = new AgentEngine();
         selfHealer = new SelfHealingEngine();
         ecosystemBus = new EcosystemBus(this);
@@ -287,6 +290,14 @@ public class NativeActivity extends Activity {
                     runOnUiThread(() -> {
                         boolean isUser = !"assistant".equals(speaker);
                         transcriptStore.append(activeThreadId, isUser, isUser ? "Kate (Voice)" : activeBotConfig.displayName, text.trim(), "", Collections.emptyList(), "");
+                        if (isUser) {
+                            String fact = ConversationMemory.explicitMemoryFact(text);
+                            if (fact != null) memoryStore.add(fact);
+                        }
+                        if (fullDuplexEngine != null
+                                && FullDuplexVoiceEngine.TRANSPORT_OPENAI_REALTIME.equals(fullDuplexEngine.getActiveTransport())) {
+                            liveReasoning.noteExternalTurn(isUser ? "user" : "assistant", text.trim());
+                        }
                         renderChatTranscriptFromStore();
                     });
                 }
@@ -294,6 +305,14 @@ public class NativeActivity extends Activity {
             @Override public void onBackgroundResult(String tag, String summary) {
                 runOnUiThread(() -> {
                     if (liveActivityText != null) liveActivityText.setText("BG [" + tag + "]: " + summary);
+                    if (tag != null && tag.startsWith("follow-through") && summary != null && !summary.trim().isEmpty()) {
+                        transcriptStore.append(activeThreadId, false, activeBotConfig.displayName,
+                                summary.trim(), "", Collections.emptyList(), tag);
+                        renderChatTranscriptFromStore();
+                        if (tag.endsWith("-shutdown") && summary.contains(VerifiedReleaseGate.INSTALL_LINK_LABEL)) {
+                            stopLiveCall();
+                        }
+                    }
                 });
             }
             @Override public void onError(String message) {
@@ -550,11 +569,13 @@ public class NativeActivity extends Activity {
         }
         voiceEngine.applyBotSettings(activeBotConfig);
         liveCallStartedAtMs = System.currentTimeMillis();
+        liveReasoning.hydrateFromTranscript(transcriptStore.list(activeThreadId));
         boolean fullDuplexOn = prefs.getBoolean(FullDuplexVoiceEngine.PREF_FULL_DUPLEX_ENABLED, true);
         String openAiKey = prefs.getString(FullDuplexVoiceEngine.PREF_OPENAI_REALTIME_KEY, "");
         if (fullDuplexOn && fullDuplexEngine != null) {
             String customInstr = prefs.getString(VoiceProsody.PREF_CUSTOM_MODE_PROMPT, "");
-            String directive = VoiceProsody.buildModeAndLanguageDirective(activeMode, customInstr, activeBotConfig.languageTag);
+            String directive = VoiceProsody.buildModeAndLanguageDirective(activeMode, customInstr, activeBotConfig.languageTag)
+                    + ConversationMemory.memorySyncBlock(memoryStore.list());
             fullDuplexEngine.start(openAiKey, activeBotConfig.voiceName, activeMode, activeBotConfig.languageTag, directive);
             if (!FullDuplexVoiceEngine.TRANSPORT_OPENAI_REALTIME.equals(fullDuplexEngine.getActiveTransport())) {
                 voiceEngine.startLiveCall();
@@ -567,13 +588,18 @@ public class NativeActivity extends Activity {
     }
 
     private void stopLiveCall() {
-        liveReasoning.cancelActiveStream();
         if (liveCallStartedAtMs > 0L) {
-            long dur = Math.max(1000L, System.currentTimeMillis() - liveCallStartedAtMs);
-            transcriptStore.appendCallDivider(activeThreadId, dur);
+            long started = liveCallStartedAtMs;
+            long dur = Math.max(1000L, System.currentTimeMillis() - started);
+            List<ChatTranscriptStore.ChatMessage> msgs = transcriptStore.list(activeThreadId);
+            String marker = ConversationMemory.postCallMarker(dur, ConversationMemory.recapTopic(msgs, started));
+            String body = ConversationMemory.postCallRecapBody(msgs, started, dur);
+            transcriptStore.appendCallRecapMarker(activeThreadId, marker);
+            transcriptStore.append(activeThreadId, false, activeBotConfig.displayName, body, "", Collections.emptyList(), "post-call-recap");
             liveCallStartedAtMs = 0L;
             renderChatTranscriptFromStore();
         }
+        liveReasoning.cancelActiveStream();
         if (fullDuplexEngine != null) fullDuplexEngine.stop();
         voiceEngine.stopLiveCall();
         LiveCallService.stopCallForeground(this);
@@ -1990,6 +2016,11 @@ public class NativeActivity extends Activity {
                 text.trim(), userImageUri, attLabels, "");
         threadStore.appendMessage(EcosystemPins.SOURCEHUB, fromKateVoice ? "voice" : "user", text.trim());
         renderChatTranscriptFromStore();
+        if (liveCallRunning() && ConversationMemory.isDurableAppTask("", text)) {
+            try {
+                scheduleVerifiedAppFollowThrough("ecosystem_app_pipeline", new JSONObject().put("request", text.trim()), text.trim());
+            } catch (Exception ignored) {}
+        }
 
         // Add live streaming placeholder bubble right away
         startLiveStreamingBubble();
@@ -2057,7 +2088,8 @@ public class NativeActivity extends Activity {
                     if (topBotStatus != null) topBotStatus.setText("Studio Voice • Connecting");
                 });
                 String sysPrompt = WebSearchAndImageClient.buildLiveVoiceSystemPrompt(
-                        activeBotConfig.displayName, activeBotConfig.languageTag);
+                        activeBotConfig.displayName, activeBotConfig.languageTag)
+                        + ConversationMemory.memorySyncBlock(memoryStore.list());
                 LiveReasoningEngine.VoiceTurnResult vtr = liveReasoning.requestVoiceTurn(
                         cfg, voicePromptToSend, activeBotConfig.voiceName, activeBotConfig.languageTag, sysPrompt);
                 final String finalInlineImg = liveInlineImageUrl;
@@ -2215,18 +2247,99 @@ public class NativeActivity extends Activity {
         if (confirmationBar != null) confirmationBar.setVisibility(View.GONE);
     }
 
+    private boolean liveCallRunning() {
+        return (voiceEngine != null && voiceEngine.isRunning())
+                || (fullDuplexEngine != null && fullDuplexEngine.isActive());
+    }
+
+    private boolean scheduleVerifiedAppFollowThrough(String toolName, JSONObject args, String utterance) {
+        if (fullDuplexEngine == null) return false;
+        if (!followThroughActive.compareAndSet(false, true)) return false;
+        final JSONObject safeArgs = args == null ? new JSONObject() : args;
+        final String said = utterance == null ? "" : utterance;
+        final boolean shutdown = ConversationMemory.wantsShutdownWhenDone(said);
+        final String tag = shutdown ? "follow-through-shutdown" : "follow-through";
+        fullDuplexEngine.submitDurableFollowThrough(tag, () -> {
+            try {
+                String ghToken = getGitHubToken();
+                GitHubCodingClient gh = new GitHubCodingClient(ghToken);
+                AppManagerPipeline.AppTarget target = AppManagerPipeline.findTargetDynamic(said, ghToken);
+                String repo = target == null ? "toniruffin27-wq/Source-Hub" : target.repo;
+                String workflow = gh.detectWorkflowFile(repo);
+                long baselineRun = gh.getLatestWorkflowRunId(repo, workflow);
+                java.time.Instant started = java.time.Instant.now();
+                String work = runDurableAppWork(toolName, safeArgs, said, ghToken);
+                VerifiedReleaseGate.Verdict verdict = VerifiedReleaseGate.awaitVerified(new VerifiedReleaseGate.ReleaseProbes() {
+                    @Override public String workflowStatus(long runId) {
+                        return gh.getWorkflowRunStatus(repo, runId);
+                    }
+                    @Override public long latestRunId() {
+                        long id = gh.getLatestWorkflowRunId(repo, workflow);
+                        return id == baselineRun ? -1L : id;
+                    }
+                    @Override public VerifiedReleaseGate.Asset latestAsset() {
+                        return gh.fetchLatestReleaseApk(repo);
+                    }
+                    @Override public java.time.Instant startedAt() { return started; }
+                    @Override public void sleepMillis(long ms) throws InterruptedException {
+                        Thread.sleep(ms);
+                    }
+                }, 120, 20_000L);
+                String prefix = work == null || work.trim().isEmpty() ? "" : ConversationMemory.clip(work, 360) + "\n\n";
+                if (verdict.verified) return prefix + verdict.chatMessage;
+                return prefix + "I did not mark this done. " + verdict.reason;
+            } finally {
+                followThroughActive.set(false);
+            }
+        });
+        return true;
+    }
+
+    private String runDurableAppWork(String toolName, JSONObject args, String req, String ghToken) {
+        String name = toolName == null ? "" : toolName;
+        switch (name) {
+            case "create_new_app": {
+                String appName = args != null ? args.optString("name", "") : "";
+                if (appName.isEmpty()) appName = ExecutiveJudgmentEngine.extractAppName(req);
+                if (appName.isEmpty()) appName = "Source App";
+                String desc = args != null ? args.optString("description", req) : req;
+                AppScaffolder.ScaffoldResult res = AppManagerPipeline.createAndBuildNewApp(appName, desc, ghToken, true);
+                return res.summary;
+            }
+            case "self_heal_repo": {
+                String repo = args != null ? args.optString("repo", SelfHealingEngine.resolveRepo(req)) : SelfHealingEngine.resolveRepo(req);
+                return selfHealer.healEcosystemRepo(repo, ghToken, 3);
+            }
+            case "edit_repo_file": {
+                String repoArg = args != null ? args.optString("repo", req) : req;
+                String filePath = args != null ? args.optString("path", "README.md") : "README.md";
+                String instr = args != null ? args.optString("instruction", req) : req;
+                AppManagerPipeline.AppTarget target = AppManagerPipeline.findTargetDynamic(repoArg, ghToken);
+                return AppManagerPipeline.editAndUpgradeRepoFile(this, target, filePath, instr, ghToken);
+            }
+            case "ecosystem_app_pipeline":
+            default: {
+                AppManagerPipeline.AppTarget target = AppManagerPipeline.findTargetDynamic(req, ghToken);
+                return AppManagerPipeline.runPipeline(this, target, "upgrade", ghToken, true);
+            }
+        }
+    }
+
     private String executeReasoningTool(String toolName, JSONObject args) {
         String ghToken = getGitHubToken();
         String req = args != null ? args.optString("request", "") : "";
         switch (toolName) {
-            case "create_new_app": {
-                String name = args != null ? args.optString("name", "") : "";
-                if (name.isEmpty()) name = ExecutiveJudgmentEngine.extractAppName(req);
-                if (name.isEmpty()) name = "Source App";
-                String desc = args != null ? args.optString("description", req) : req;
-                AppScaffolder.ScaffoldResult res = AppManagerPipeline.createAndBuildNewApp(name, desc, ghToken, true);
-                return res.summary;
-            }
+            case "create_new_app":
+            case "self_heal_repo":
+            case "edit_repo_file":
+            case "ecosystem_app_pipeline":
+                if (liveCallRunning() && ConversationMemory.isDurableAppTask(toolName, req)) {
+                    boolean started = scheduleVerifiedAppFollowThrough(toolName, args, req.isEmpty() ? toolName : req);
+                    return started
+                            ? "Running that in the background during Live Call. I'll keep talking, wait until GitHub Actions CI is green, verify the live APK, and only then post the release and direct install link in this chat."
+                            : "That edit is already running in the background. I'll post the verified APK link here when CI is green.";
+                }
+                return runDurableAppWork(toolName, args, req, ghToken);
             case "generate_image": {
                 String q = args != null ? args.optString("query", req) : req;
                 String bridgeUrl = cloudServices.getEndpointUrl(CloudServices.KEY_EMAIL_WEBHOOK_URL);
@@ -2243,21 +2356,6 @@ public class NativeActivity extends Activity {
                 String prompt = args != null ? args.optString("prompt", req) : req;
                 CloudServices.AlwaysOnCloudJob job = cloudServices.dispatchVideoGenerationJob(prompt, ghToken);
                 return "Video with sound queued in Always-On Cloud (" + job.jobId + "): " + job.resultSummary;
-            }
-            case "self_heal_repo": {
-                String repo = args != null ? args.optString("repo", SelfHealingEngine.resolveRepo(req)) : SelfHealingEngine.resolveRepo(req);
-                return selfHealer.healEcosystemRepo(repo, ghToken, 3);
-            }
-            case "ecosystem_app_pipeline": {
-                AppManagerPipeline.AppTarget target = AppManagerPipeline.findTargetDynamic(req, ghToken);
-                return AppManagerPipeline.runPipeline(this, target, "upgrade", ghToken, true);
-            }
-            case "edit_repo_file": {
-                String repoArg = args != null ? args.optString("repo", req) : req;
-                String filePath = args != null ? args.optString("path", "README.md") : "README.md";
-                String instr = args != null ? args.optString("instruction", req) : req;
-                AppManagerPipeline.AppTarget target = AppManagerPipeline.findTargetDynamic(repoArg, ghToken);
-                return AppManagerPipeline.editAndUpgradeRepoFile(this, target, filePath, instr, ghToken);
             }
             case "list_all_repos": {
                 List<AppManagerPipeline.AppTarget> all = AppManagerPipeline.discoverAllAccountTargets(ghToken);
@@ -2777,8 +2875,8 @@ public class NativeActivity extends Activity {
                 "Connected", v -> openSettingsSubPage("cloud")));
 
         col.addView(LuxeUi.settingsRow(this, theme, "About & Release Installer",
-                "SourceHub v2.2.0 (vc27) • One-tap Install Latest APK",
-                "v2.2.0", v -> openSettingsSubPage("about")));
+                "SourceHub v2.2.1 (vc28) • One-tap Install Latest APK",
+                "v2.2.1", v -> openSettingsSubPage("about")));
     }
 
     private void openSettingsSubPage(String sub) {
@@ -3144,7 +3242,7 @@ public class NativeActivity extends Activity {
             default: {
                 card.addView(LuxeUi.backHeader(this, theme, "About & Release Installer", v -> openSettingsSubPage("")));
                 TextView relTv = LuxeUi.body(this, theme,
-                        "SourceHub v2.2.0 (versionCode 27)\n"
+                        "SourceHub v2.2.1 (versionCode 28)\n"
                         + "Samsung Galaxy Tab S11 • arm64-v8a • Unified Signing Key\n"
                         + "Tap below to download and install the latest signed APK directly.");
                 card.addView(relTv);

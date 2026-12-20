@@ -335,7 +335,6 @@ public final class LiveReasoningEngine {
         }
     }
 
-    private static final int MAX_HISTORY_TURNS = 16;
     private static final int MAX_REACT_STEPS = 4;
     private static final Pattern URL_PATTERN = Pattern.compile("(https?://[^\\s)\\]<>\"']+)");
     private static final Pattern IMAGE_URL_PATTERN = Pattern.compile("(https?://[^\\s)\\]<>\"']+\\.(?:png|jpg|jpeg|webp|gif)(?:\\?[^\\s)\\]<>\"']*)?)", Pattern.CASE_INSENSITIVE);
@@ -376,12 +375,46 @@ public final class LiveReasoningEngine {
         return cancelled.get();
     }
 
+    public synchronized void hydrateFromTranscript(List<ChatTranscriptStore.ChatMessage> messages) {
+        history.clear();
+        for (ConversationMemory.Line line : ConversationMemory.hydrate(messages)) {
+            history.add(new Turn(line.role, line.text));
+        }
+    }
+
+    public synchronized void noteExternalTurn(String role, String content) {
+        if (content == null || content.trim().isEmpty()) return;
+        history.add(new Turn(role == null ? "user" : role, content.trim()));
+        ConversationMemory.trimToLiveCallWindow(history);
+    }
+
     public synchronized List<Turn> getHistorySnapshot() {
         return new ArrayList<>(history);
     }
 
     public synchronized void clearHistory() {
         history.clear();
+    }
+
+    private void commitHistory(String user, String assistant, boolean interrupted) {
+        String cleanUser = user == null ? "" : user.trim();
+        String cleanAssistant = assistant == null ? "" : assistant.trim();
+        synchronized (this) {
+            if (interrupted) {
+                List<Turn> prior = new ArrayList<>(history);
+                List<ConversationMemory.Line> priorLines = new ArrayList<>();
+                for (Turn t : prior) priorLines.add(new ConversationMemory.Line(t.role, t.content));
+                history.clear();
+                for (ConversationMemory.Line line : ConversationMemory.preserveBargeIn(priorLines, cleanUser, cleanAssistant)) {
+                    history.add(new Turn(line.role, line.text));
+                }
+                return;
+            }
+            if (cleanUser.isEmpty() || cleanAssistant.isEmpty()) return;
+            history.add(new Turn("user", cleanUser));
+            history.add(new Turn("assistant", cleanAssistant));
+            ConversationMemory.trimToLiveCallWindow(history);
+        }
     }
 
     public ReasoningResult reasonAndRespond(String userInput,
@@ -517,14 +550,8 @@ public final class LiveReasoningEngine {
             if (im.find()) inlineImageUrl = im.group(1);
         }
 
-        if (!cancelled.get() && !cleanInput.isEmpty() && !finalReply.isEmpty()) {
-            synchronized (this) {
-                history.add(new Turn("user", cleanInput));
-                history.add(new Turn("assistant", finalReply));
-                while (history.size() > MAX_HISTORY_TURNS * 2) {
-                    history.remove(0);
-                }
-            }
+        if (!cleanInput.isEmpty()) {
+            commitHistory(cleanInput, finalReply, cancelled.get());
         }
 
         trace.append("\nBackend: ").append(providerUsed).append(" (").append(modelUsed).append(")");
@@ -625,6 +652,7 @@ public final class LiveReasoningEngine {
         sb.append("- You HAVE live web search, live web image fetching (rendered inline directly inside Kate's chat bubbles), Studio/Kokoro/Google voices, Termux/Ollama local models, encrypted Vault, Pages, Routines, Skills, Browser Hands, and Connectors. NEVER claim you cannot browse the web, search the web, or fetch/show images.\n");
         sb.append("- For on-demand web browsing use web_fetch({url}); for clicking/tapping/touching/filling/downloading on a page use browser_hands({url, actions}); for direct file downloads posted into chat use web_download({url, filename}); for finding open-source GitHub repos to add a capability use github_research({query}).\n");
 
+        sb.append(ConversationMemory.memorySyncBlock(memoryStore == null ? null : memoryStore.list()));
         if (analysis != null && !analysis.relevantMemories.isEmpty()) {
             sb.append("\nRelevant long-term memory facts:\n");
             for (String m : analysis.relevantMemories) sb.append("- ").append(m).append("\n");
@@ -910,12 +938,10 @@ public final class LiveReasoningEngine {
                 while ((line = br.readLine()) != null) sb.append(line);
             }
             VoiceTurnResult res = parseVoiceTurnResponse(sb.toString());
-            if (res.ok && !res.transcript.isEmpty() && !cancelled.get()) {
-                synchronized (this) {
-                    history.add(new Turn("user", userPrompt));
-                    history.add(new Turn("assistant", res.transcript));
-                    while (history.size() > MAX_HISTORY_TURNS * 2) history.remove(0);
-                }
+            if (!cancelled.get() && res.ok && !res.transcript.isEmpty()) {
+                commitHistory(userPrompt, res.transcript, false);
+            } else if (cancelled.get()) {
+                commitHistory(userPrompt, res.transcript, true);
             }
             return res;
         } catch (Exception e) {

@@ -17,6 +17,8 @@ import java.net.URL;
 import java.nio.charset.StandardCharsets;
 import java.security.SecureRandom;
 import java.util.Base64;
+import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
@@ -85,6 +87,7 @@ public final class FullDuplexVoiceEngine {
     private volatile AudioTrack realtimeTrack;
     private volatile HttpURLConnection activeHttpConn;
     private volatile Future<?> activeBgTask;
+    private final List<Future<?>> durableFollowThrough = new CopyOnWriteArrayList<>();
     private volatile Runnable externalBargeInHook;
 
     public void setCallback(Callback cb) {
@@ -260,6 +263,35 @@ public final class FullDuplexVoiceEngine {
         });
         activeBgTask = f;
         return f;
+    }
+
+    /**
+     * App edit / upgrade work started during Live Call. Barge-in and End do not cancel it.
+     * The result is delivered even after the call has stopped, so Eve can post a verified APK link.
+     */
+    public Future<?> submitDurableFollowThrough(String tag, java.util.concurrent.Callable<String> task) {
+        Future<?> f = bgReasoningExec.submit(() -> {
+            String res = "";
+            try {
+                res = task.call();
+            } catch (Throwable t) {
+                res = "Follow-through failed: " + (t.getMessage() == null ? t.getClass().getSimpleName() : t.getMessage());
+            }
+            Callback cb = callback;
+            if (cb != null && res != null && !res.isEmpty()) {
+                try { cb.onBackgroundResult(tag == null ? "follow-through" : tag, res); } catch (Throwable ignored) {}
+            }
+        });
+        durableFollowThrough.add(f);
+        return f;
+    }
+
+    public int durableInFlight() {
+        int n = 0;
+        for (Future<?> f : durableFollowThrough) {
+            if (f != null && !f.isDone()) n++;
+        }
+        return n;
     }
 
     /**

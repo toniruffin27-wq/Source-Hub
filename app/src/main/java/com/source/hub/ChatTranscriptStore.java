@@ -78,6 +78,13 @@ public final class ChatTranscriptStore {
         return appendInternal(botId, fromUser, false, senderLabel, text, imageUrlOrUri, attachmentLabels, trace);
     }
 
+    public synchronized ChatMessage appendCallRecapMarker(String botId, String marker) {
+        String text = marker == null || marker.trim().isEmpty()
+                ? formatCallDurationDivider(0L)
+                : marker.trim();
+        return appendInternal(botId, false, true, "Voice Call", text, "", Collections.emptyList(), "post-call-recap");
+    }
+
     public synchronized ChatMessage appendCallDivider(String botId, long durationMs) {
         return appendInternal(botId, false, true, "Voice Call", formatCallDurationDivider(durationMs),
                 "", Collections.emptyList(), "");

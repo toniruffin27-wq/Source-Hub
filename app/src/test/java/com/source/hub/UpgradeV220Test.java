@@ -204,8 +204,8 @@ public class UpgradeV220Test {
         File appGradle = new File(root, "build.gradle");
         if (!appGradle.exists()) appGradle = new File(root, "app/build.gradle");
         String gradleText = new String(Files.readAllBytes(appGradle.toPath()), StandardCharsets.UTF_8);
-        assertTrue(gradleText.contains("versionCode 27"));
-        assertTrue(gradleText.contains("versionName \"2.2.0\""));
+        assertTrue(gradleText.contains("versionCode 28"));
+        assertTrue(gradleText.contains("versionName \"2.2.1\""));
 
         File srcDir = new File(appGradle.getParentFile(), "src/main/java/com/source/hub");
         File[] files = srcDir.listFiles((d, name) -> name.endsWith(".java"));

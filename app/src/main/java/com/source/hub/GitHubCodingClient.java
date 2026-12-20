@@ -439,19 +439,13 @@ public final class GitHubCodingClient {
     }
 
     public String getLatestReleaseApkUrl(String repo) {
+        VerifiedReleaseGate.Asset asset = fetchLatestReleaseApk(repo);
+        return asset == null ? "" : asset.downloadUrl;
+    }
+
+    public VerifiedReleaseGate.Asset fetchLatestReleaseApk(String repo) {
         String body = request("GET", API + "/repos/" + repo + "/releases/latest", null);
-        try {
-            JSONArray assets = new JSONObject(body).optJSONArray("assets");
-            if (assets != null) {
-                for (int i = 0; i < assets.length(); i++) {
-                    JSONObject a = assets.getJSONObject(i);
-                    if (a.optString("name", "").endsWith(".apk")) {
-                        return a.optString("browser_download_url", "");
-                    }
-                }
-            }
-        } catch (Exception ignored) {}
-        return "";
+        return VerifiedReleaseGate.parseReleaseAsset(body);
     }
 
     public String publishGitHubPage(String repo, String slug, String htmlContent) {
