@@ -164,7 +164,7 @@ jobs:
           TAG="${{ steps.apk.outputs.tag }}"
           FILE="${{ steps.apk.outputs.file }}"
           DL_URL="https://github.com/toniruffin27-wq/Source-Hub/releases/download/${TAG}/${FILE}"
-          cat > /tmp/release-notes.md <<EOF
+          cat > /tmp/release-notes.md <<'EOF'
           ## [![Download & Install APK](https://img.shields.io/badge/DOWNLOAD_%26_INSTALL_APK-SourceHub_${TAG}-C97B50?style=for-the-badge)]($DL_URL)
 
           > **Direct 1-Tap APK Install:** [Download ${FILE}]($DL_URL) — open on your Samsung Galaxy Tab S11 to install directly over your existing SourceHub app (same unified signing cert \`74e8ddb4...\`).
