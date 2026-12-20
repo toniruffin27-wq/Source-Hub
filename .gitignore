@@ -7,3 +7,4 @@ local.properties
 *.jks
 *.keystore
 SourceHub-*.apk
+__pycache__/
