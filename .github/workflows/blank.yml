@@ -163,6 +163,11 @@ jobs:
           TAG="${{ steps.apk.outputs.tag }}"
           FILE="${{ steps.apk.outputs.file }}"
           NOTES="SourceHub v${{ steps.apk.outputs.version }} (vc${{ steps.apk.outputs.code }}) — built from ${GITHUB_SHA} (CI run ${GITHUB_RUN_ID}). Executive chat-first v7 zero-blue suite, LiveReasoningEngine (Cloud Frontier / Ollama / On-Device + ReAct), ExecutiveJudgmentEngine, GitHub-sourced NeuralVoiceLibrary, Per-Bot Voice/Speed/Language, LiveCallService background voice continuity, AppScaffolder new-app creator, and pre-wired Cloudflare Workers bridge."
+          APK_NAME="$FILE"
+          APK_URL="https://github.com/${GITHUB_REPOSITORY}/releases/download/${TAG}/${APK_NAME}"
+          INSTALL_BUTTON="[![Download & Install APK](https://img.shields.io/badge/⬇_DOWNLOAD_%26_INSTALL_APK-${TAG}-C97B50?style=for-the-badge&logo=android&logoColor=white)](${APK_URL})"
+          INSTALL_LINK="**[Tap here to download & install ${APK_NAME} directly](${APK_URL})**"
+          NOTES="${INSTALL_BUTTON}"$'\n\n'"${INSTALL_LINK}"$'\n\n'"${NOTES}"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$FILE" --clobber
             gh release edit "$TAG" --target "$GITHUB_SHA" --title "SourceHub $TAG" --notes "$NOTES"
