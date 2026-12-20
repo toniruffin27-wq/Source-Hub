@@ -48,7 +48,7 @@ public final class LiveReasoningEngine {
     }
 
     public enum CloudProvider {
-        OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "anthropic/claude-sonnet-4"),
+        OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1/chat/completions", "anthropic/claude-haiku-4.5"),
         OPENAI("OpenAI", "https://api.openai.com/v1/chat/completions", "gpt-4o"),
         ANTHROPIC("Anthropic", "https://api.anthropic.com/v1/messages", "claude-sonnet-4-20250514"),
         GEMINI("Gemini", "https://generativelanguage.googleapis.com/v1beta/models/", "gemini-2.5-flash");
@@ -118,7 +118,7 @@ public final class LiveReasoningEngine {
             this.mode = mode == null ? ProviderMode.AUTO : mode;
             this.cloudProvider = cloudProvider == null ? CloudProvider.OPENROUTER : cloudProvider;
             this.cloudApiKey = cloudApiKey == null ? "" : cloudApiKey.trim();
-            this.customModelOverride = customModelOverride == null ? "" : customModelOverride.trim();
+            this.customModelOverride = migrateRetiredModel(customModelOverride == null ? "" : customModelOverride.trim());
             this.customOpenAiBaseUrl = customOpenAiBaseUrl == null ? "" : customOpenAiBaseUrl.trim();
             this.ollamaBaseUrl = (ollamaBaseUrl == null || ollamaBaseUrl.trim().isEmpty())
                     ? OllamaClient.DEFAULT_BASE_URL : ollamaBaseUrl.trim().replaceAll("/+$", "");
@@ -130,6 +130,15 @@ public final class LiveReasoningEngine {
             this.deepSearch = deepSearch;
             this.bridgeUrl = bridgeUrl == null ? "" : bridgeUrl.trim().replaceAll("/+$", "");
             this.bridgeClientSecret = bridgeClientSecret == null ? "" : bridgeClientSecret.trim();
+        }
+
+        /** v2.1.3: remap retired OpenRouter model IDs (HTTP 404) saved by earlier builds to live models. */
+        public static String migrateRetiredModel(String model) {
+            if (model == null) return "";
+            String m = model.trim();
+            if (("anthropic/" + "claude-sonnet" + "-4").equals(m)) return "anthropic/claude-haiku-4.5";
+            if (("google/" + "gemini-2.5" + "-flash").equals(m)) return "google/gemini-2.5-flash-lite";
+            return m;
         }
 
         public String effectiveCloudModel() {

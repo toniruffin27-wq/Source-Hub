@@ -101,4 +101,51 @@ public class BridgeBrowsingHandsAndV212Test {
         assertEquals("Great Source AI", AppManagerPipeline.findByNameOrRepo("great source ai").displayName);
         assertEquals("SourceHub", AppManagerPipeline.findByNameOrRepo("sourcehub").displayName);
     }
+
+    @Test
+    public void v213HasZeroRetiredModelIdsAndMigratesSavedOverrides() throws Exception {
+        String retiredClaude = "anthropic/" + "claude-sonnet" + "-4";
+        String retiredGemini = "google/" + "gemini-2.5" + "-flash";
+        File root = new File("src/main");
+        if (!root.isDirectory()) root = new File("app/src/main");
+        assertTrue("app/src/main must be locatable", root.isDirectory());
+        List<File> files = new java.util.ArrayList<>();
+        collect(root, files);
+        assertTrue(files.size() > 5);
+        for (File f : files) {
+            String txt = new String(Files.readAllBytes(f.toPath()), java.nio.charset.StandardCharsets.UTF_8);
+            assertFalse(f + " references retired " + retiredClaude, containsExactModelId(txt, retiredClaude));
+            assertFalse(f + " references retired " + retiredGemini, containsExactModelId(txt, retiredGemini));
+        }
+        String brain = new String(Files.readAllBytes(new File(root, "java/com/source/hub/NativeActivity.java").toPath()), java.nio.charset.StandardCharsets.UTF_8);
+        assertTrue(brain.contains("anthropic/claude-haiku-4.5"));
+        assertTrue(brain.contains("google/gemini-2.5-flash-lite"));
+        assertTrue(brain.contains("openai/gpt-4o"));
+        assertEquals("anthropic/claude-haiku-4.5", LiveReasoningEngine.Config.migrateRetiredModel(retiredClaude));
+        assertEquals("google/gemini-2.5-flash-lite", LiveReasoningEngine.Config.migrateRetiredModel(retiredGemini));
+        assertEquals("source-frontier", LiveReasoningEngine.Config.migrateRetiredModel("source-frontier"));
+        assertEquals("anthropic/claude-haiku-4.5", LiveReasoningEngine.CloudProvider.OPENROUTER.defaultModel);
+        assertEquals("source-frontier", LiveReasoningEngine.DEFAULT_FRONTIER_MODEL);
+    }
+
+    /** True if id appears as a whole model ID (not as a prefix of e.g. ...-flash-lite). */
+    private static boolean containsExactModelId(String txt, String id) {
+        int i = txt.indexOf(id);
+        while (i >= 0) {
+            int end = i + id.length();
+            char c = end < txt.length() ? txt.charAt(end) : '"';
+            if (!(Character.isLetterOrDigit(c) || c == '-' || c == '.' || c == '_' || c == ':')) return true;
+            i = txt.indexOf(id, i + 1);
+        }
+        return false;
+    }
+
+    private static void collect(File dir, List<File> out) {
+        File[] kids = dir.listFiles();
+        if (kids == null) return;
+        for (File k : kids) {
+            if (k.isDirectory()) collect(k, out);
+            else out.add(k);
+        }
+    }
 }

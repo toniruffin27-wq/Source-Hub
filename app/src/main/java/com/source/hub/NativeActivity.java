@@ -2092,9 +2092,9 @@ public class NativeActivity extends Activity {
         brainCard.addView(LuxeUi.subheading(this, theme, "Intelligence Tier (Zero Setup)"));
         String curModel = prefs.getString("cloud_model_override", "");
         Button tFrontier = LuxeUi.goldButton(this, theme, "Grok 4.7", curModel.isEmpty() || LiveReasoningEngine.DEFAULT_FRONTIER_MODEL.equals(curModel), v -> { prefs.edit().putString("cloud_model_override", LiveReasoningEngine.DEFAULT_FRONTIER_MODEL).apply(); showPage(1); });
-        Button tClaude = LuxeUi.goldButton(this, theme, "Claude 4", "anthropic/claude-sonnet-4".equals(curModel), v -> { prefs.edit().putString("cloud_model_override", "anthropic/claude-sonnet-4").apply(); showPage(1); });
+        Button tClaude = LuxeUi.goldButton(this, theme, "Claude Haiku 4.5", "anthropic/claude-haiku-4.5".equals(curModel), v -> { prefs.edit().putString("cloud_model_override", "anthropic/claude-haiku-4.5").apply(); showPage(1); });
         Button tGpt = LuxeUi.goldButton(this, theme, "GPT-4o", "openai/gpt-4o".equals(curModel), v -> { prefs.edit().putString("cloud_model_override", "openai/gpt-4o").apply(); showPage(1); });
-        Button tGem = LuxeUi.goldButton(this, theme, "Gemini 2.5", "google/gemini-2.5-flash".equals(curModel), v -> { prefs.edit().putString("cloud_model_override", "google/gemini-2.5-flash").apply(); showPage(1); });
+        Button tGem = LuxeUi.goldButton(this, theme, "Gemini 2.5 Lite", "google/gemini-2.5-flash-lite".equals(curModel), v -> { prefs.edit().putString("cloud_model_override", "google/gemini-2.5-flash-lite").apply(); showPage(1); });
         brainCard.addView(LuxeUi.buttonRow(this, tFrontier, tClaude, tGpt, tGem));
 
         EditText modelOverride = LuxeUi.field(this, theme, "Custom model override (default: Grok 4.7 on Cloud Bridge)");
@@ -2450,9 +2450,9 @@ public class NativeActivity extends Activity {
                     Toast.makeText(this, "Switched to Grok 4.7", Toast.LENGTH_SHORT).show();
                     openSettingsSubPage("brain");
                 }));
-                card.addView(LuxeUi.goldButton(this, theme, "Claude Sonnet 4", "anthropic/claude-sonnet-4".equals(curModel), v -> {
-                    prefs.edit().putString("cloud_model_override", "anthropic/claude-sonnet-4").apply();
-                    Toast.makeText(this, "Switched to Claude Sonnet 4", Toast.LENGTH_SHORT).show();
+                card.addView(LuxeUi.goldButton(this, theme, "Claude Haiku 4.5", "anthropic/claude-haiku-4.5".equals(curModel), v -> {
+                    prefs.edit().putString("cloud_model_override", "anthropic/claude-haiku-4.5").apply();
+                    Toast.makeText(this, "Switched to Claude Haiku 4.5", Toast.LENGTH_SHORT).show();
                     openSettingsSubPage("brain");
                 }));
                 card.addView(LuxeUi.goldButton(this, theme, "GPT-4o", "openai/gpt-4o".equals(curModel), v -> {
@@ -2460,9 +2460,9 @@ public class NativeActivity extends Activity {
                     Toast.makeText(this, "Switched to GPT-4o", Toast.LENGTH_SHORT).show();
                     openSettingsSubPage("brain");
                 }));
-                card.addView(LuxeUi.goldButton(this, theme, "Gemini 2.5 Flash", "google/gemini-2.5-flash".equals(curModel), v -> {
-                    prefs.edit().putString("cloud_model_override", "google/gemini-2.5-flash").apply();
-                    Toast.makeText(this, "Switched to Gemini 2.5 Flash", Toast.LENGTH_SHORT).show();
+                card.addView(LuxeUi.goldButton(this, theme, "Gemini 2.5 Lite", "google/gemini-2.5-flash-lite".equals(curModel), v -> {
+                    prefs.edit().putString("cloud_model_override", "google/gemini-2.5-flash-lite").apply();
+                    Toast.makeText(this, "Switched to Gemini 2.5 Lite", Toast.LENGTH_SHORT).show();
                     openSettingsSubPage("brain");
                 }));
                 card.addView(LuxeUi.goldButton(this, theme, "Open Full Reasoning & Ollama Page", false, v -> { settingsSubPage = ""; showPage(1); }));
