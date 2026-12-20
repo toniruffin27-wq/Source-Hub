@@ -34,7 +34,7 @@ on:
 
 jobs:
   apk:
-    name: Build & Verify Source Hub v2.1.3 APK
+    name: Build & Verify Source Hub v2.1.4 APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -170,6 +170,7 @@ jobs:
           > **Direct 1-Tap APK Install:** [Download ${FILE}]($DL_URL) — open on your Samsung Galaxy Tab S11 to install directly over your existing SourceHub app (same unified signing cert \`74e8ddb4...\`).
 
           ### What's New in SourceHub v${{ steps.apk.outputs.version }} (vc${{ steps.apk.outputs.code }})
+          - **v2.1.4 Voices Restored:** Settings > Voice & Studio Voices now offers three voice families side by side: the 6 **Studio Cloud Voices** (Eve, Ara, Rex, Sal, Leo, Una), **Kokoro voices** (local Termux Kokoro at `127.0.0.1:8880` / `source_voice.py` at `127.0.0.1:8096`, plus cloud Kokoro `hexgrad/kokoro-82m` through the Cloudflare Bridge), and **Google Cloud voices** (Studio, Neural2, Chirp 3 HD via Google Cloud Text-to-Speech with your saved Google key). Tap any voice to select and preview it; if local Kokoro isn't running, cloud Kokoro speaks, and if no Google key is set, Studio Cloud Voice speaks. Speech recognition stays on the offline sherpa-onnx Zipformer.
           - **v2.1.3 Error-Code Fix:** The retired Claude 4 and Gemini 2.5 Flash model buttons (HTTP 404 on OpenRouter) are replaced with live **Claude Haiku 4.5** and **Gemini 2.5 Lite**; saved selections of the retired models are migrated automatically. The cloud browser-hands workflow (`cloud.yml`) YAML is fixed, with the Playwright runner moved to `.github/scripts/browser_hands.py`.
           - **On-Demand Web Browsing & Browser Hands:** Live \`/web/fetch\`, \`/web/act\`, and \`/web/download\` wired through \`sourcehub-bridge\` v2.2.0 + in-app interactive WebView hands.
           - **Online File Downloads in Chat:** Downloaded files appear as rich interactive attachment cards right inside the scrollable chat feed (Install APK / Open / Share).

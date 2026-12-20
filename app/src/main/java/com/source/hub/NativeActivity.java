@@ -260,7 +260,8 @@ public class NativeActivity extends Activity {
             }
         });
         voiceEngine.setNeuralLibrary(neuralVoiceLibrary);
-        voiceEngine.setOnBargeInCancelHook(() -> liveReasoning.cancelActiveStream());
+        voiceEngine.setAltOutput(this::routeAltVoiceOutput);
+        voiceEngine.setOnBargeInCancelHook(() -> { altVoiceGen.incrementAndGet(); liveReasoning.cancelActiveStream(); });
         voiceEngine.applyBotSettings(activeBotConfig);
         voiceEngine.setMode(activeMode);
 
@@ -886,6 +887,149 @@ public class NativeActivity extends Activity {
     }
 
     // ==================== PER-BOT SETTINGS DIALOG (VOICE, SPEED, LANGUAGE, NEURAL VOICES, REASONING) ====================
+
+    // ------------------------------------------------------------------
+    // v2.1.4 Kokoro (local Termux + cloud) and Google Cloud voice output
+    // ------------------------------------------------------------------
+    private final java.util.concurrent.ExecutorService altVoiceExec =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+    private final java.util.concurrent.atomic.AtomicInteger altVoiceGen = new java.util.concurrent.atomic.AtomicInteger();
+    private static final class AltClip {
+        final byte[] bytes; final boolean synthesized;
+        AltClip(byte[] b, boolean s) { bytes = b; synthesized = s; }
+    }
+
+    private String selectedVoiceEngine() {
+        return ExtraVoices.normalizeEngine(prefs.getString(ExtraVoices.PREF_ENGINE, ExtraVoices.ENGINE_STUDIO));
+    }
+
+    private String savedGeminiKey() {
+        try {
+            VaultStore.VaultEntry e = vaultStore == null ? null : vaultStore.find("secret", "CloudLLM_GEMINI");
+            return e == null || e.secretValue == null ? "" : e.secretValue.trim();
+        } catch (Throwable t) { return ""; }
+    }
+
+    private String googleTtsKey() {
+        return ExtraVoices.resolveGoogleKey(prefs.getString(ExtraVoices.PREF_GOOGLE_TTS_KEY, ""), savedGeminiKey());
+    }
+
+    /** Called by VoiceEngine for every spoken chunk. Returns true when a Kokoro/Google voice handles it. */
+    private boolean routeAltVoiceOutput(String text, boolean flushFirst) {
+        final String engine = selectedVoiceEngine();
+        if (ExtraVoices.isStudio(engine)) return false;
+        if (flushFirst) {
+            altVoiceGen.incrementAndGet();
+            voiceEngine.stopAudioOnly();
+        }
+        final int gen = altVoiceGen.get();
+        altVoiceExec.submit(() -> {
+            if (gen != altVoiceGen.get()) return;
+            AltClip clip = synthesizeAlt(engine, text);
+            if (gen != altVoiceGen.get()) return;
+            final java.util.concurrent.CountDownLatch done = new java.util.concurrent.CountDownLatch(1);
+            if (clip.bytes != null && clip.bytes.length >= 200) {
+                voiceEngine.playAudioBytes(clip.bytes, "mp3", null, done::countDown);
+            } else if (clip.synthesized) {
+                // Selected voice unavailable: Studio Cloud Voice fallback, then the built-in path.
+                byte[] studio = ExtraVoices.studioSynth(CloudServices.DEFAULT_CLOUDFLARE_BRIDGE_URL,
+                        CloudServices.DEFAULT_BRIDGE_CLIENT_SECRET, text, activeBotConfig.voiceName);
+                if (gen != altVoiceGen.get()) return;
+                if (studio.length >= 200) {
+                    voiceEngine.playAudioBytes(studio, "mp3", null, done::countDown);
+                } else {
+                    voiceEngine.speakDefaultChunk(text, false);
+                    try { Thread.sleep(Math.min(12000, 350L * Math.max(1, text.split("\\s+").length))); } catch (InterruptedException ignored) {}
+                    done.countDown();
+                }
+            } else {
+                done.countDown();
+            }
+            try { done.await(180, java.util.concurrent.TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+        });
+        return true;
+    }
+
+    /** Synthesizes with the selected Kokoro/Google voice, with Kokoro local -> cloud Kokoro fallback. */
+    private AltClip synthesizeAlt(String engine, String text) {
+        float spd = activeBotConfig == null ? 1.0f : activeBotConfig.speed;
+        try {
+            if (ExtraVoices.ENGINE_GOOGLE.equals(engine)) {
+                String key = googleTtsKey();
+                if (key.isEmpty()) return new AltClip(null, true);
+                return new AltClip(ExtraVoices.googleSynth(key, text,
+                        prefs.getString(ExtraVoices.PREF_GOOGLE_VOICE, ExtraVoices.DEFAULT_GOOGLE_VOICE), spd), true);
+            }
+            if (ExtraVoices.ENGINE_KOKORO_LOCAL.equals(engine)) {
+                String v = prefs.getString(ExtraVoices.PREF_KOKORO_LOCAL_VOICE, ExtraVoices.DEFAULT_KOKORO_VOICE);
+                try {
+                    ExtraVoices.Audio a = ExtraVoices.localKokoroSynth(text, v, spd);
+                    return new AltClip(a.bytes, true);
+                } catch (Exception localDown) {
+                    // Local Termux Kokoro isn't running: use cloud Kokoro with the same voice mapped through Studio names.
+                    return new AltClip(ExtraVoices.cloudKokoroSynth(CloudServices.DEFAULT_CLOUDFLARE_BRIDGE_URL,
+                            CloudServices.DEFAULT_BRIDGE_CLIENT_SECRET, text, studioNameForKokoro(v)), true);
+                }
+            }
+            if (ExtraVoices.ENGINE_KOKORO_CLOUD.equals(engine)) {
+                return new AltClip(ExtraVoices.cloudKokoroSynth(CloudServices.DEFAULT_CLOUDFLARE_BRIDGE_URL,
+                        CloudServices.DEFAULT_BRIDGE_CLIENT_SECRET, text,
+                        prefs.getString(ExtraVoices.PREF_KOKORO_CLOUD_VOICE, "coral")), true);
+            }
+        } catch (Exception ignored) {}
+        return new AltClip(null, true);
+    }
+
+    private static String studioNameForKokoro(String kokoroId) {
+        if (kokoroId == null) return "coral";
+        switch (kokoroId) {
+            case "af_bella": return "shimmer";
+            case "af_sarah": return "verse";
+            case "am_michael": return "ash";
+            case "am_adam": return "sage";
+            case "bm_george": return "ballad";
+            default: return "coral";
+        }
+    }
+
+    private void selectVoiceEngine(String engine, String prefKey, String voiceId) {
+        android.content.SharedPreferences.Editor ed = prefs.edit().putString(ExtraVoices.PREF_ENGINE, ExtraVoices.normalizeEngine(engine));
+        if (prefKey != null && voiceId != null) ed.putString(prefKey, voiceId);
+        ed.apply();
+    }
+
+    private void previewSelectedVoice(String phrase) {
+        voiceEngine.speakStreamingChunk(phrase, true);
+    }
+
+    private void addVoiceChoiceGrid(LinearLayout card, ExtraVoices.Choice[] choices, String engine, String prefKey, String defaultId) {
+        String cur = prefs.getString(prefKey, defaultId);
+        boolean engineActive = engine.equals(selectedVoiceEngine());
+        LinearLayout row = null;
+        for (int i = 0; i < choices.length; i++) {
+            if (i % 2 == 0) {
+                row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                card.addView(row);
+            }
+            final ExtraVoices.Choice ch = choices[i];
+            boolean active = engineActive && ch.id.equals(cur);
+            Button b = LuxeUi.goldButton(this, theme, (active ? "✓ " : "▶ ") + ch.label, active, v -> {
+                selectVoiceEngine(engine, prefKey, ch.id);
+                previewSelectedVoice("Hi Kate, this is " + ch.label.replaceAll("\\s*\\(.*\\)", "") + ", your "
+                        + ExtraVoices.engineLabel(engine) + " voice.");
+                openSettingsSubPage("voice");
+            });
+            b.setAllCaps(false);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            lp.setMargins(LuxeUi.dp(this, 3), LuxeUi.dp(this, 3), LuxeUi.dp(this, 3), LuxeUi.dp(this, 3));
+            row.addView(b, lp);
+        }
+        if (choices.length % 2 == 1 && row != null) {
+            row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        }
+    }
+
     private void showPerBotSettingsDialog() {
         ScrollView scroll = new ScrollView(this);
         LinearLayout root = new LinearLayout(this);
@@ -1781,7 +1925,13 @@ public class NativeActivity extends Activity {
                         if (topBotStatus != null) topBotStatus.setText("Speaking • Studio Voice");
                         renderChatTranscriptFromStore();
                     });
-                    if (!vtr.audioBase64.isEmpty()) {
+                    if (!ExtraVoices.isStudio(selectedVoiceEngine())) {
+                        // v2.1.4: Kate picked a Kokoro or Google Cloud voice; speak the reply with it (Studio fallback inside).
+                        voiceEngine.speakStreamingChunk(vtr.transcript, true);
+                        runOnUiThread(() -> {
+                            if (topBotStatus != null) topBotStatus.setText("Speaking • " + ExtraVoices.engineLabel(selectedVoiceEngine()));
+                        });
+                    } else if (!vtr.audioBase64.isEmpty()) {
                         voiceEngine.playStudioAudioBase64(vtr.audioBase64, null, () -> runOnUiThread(() -> {
                             if (topBotStatus != null) {
                                 topBotStatus.setText(voiceEngine.isRunning() ? (voiceEngine.isMuted() ? "Muted" : "Live Call") : "Ready");
@@ -2374,9 +2524,9 @@ public class NativeActivity extends Activity {
         if (activeModel.isEmpty()) activeModel = LiveReasoningEngine.DEFAULT_FRONTIER_MODEL;
 
         col.addView(LuxeUi.settingsRow(this, theme, "Voice & Studio Voices",
-                "Active: " + activeBotConfig.voiceName + " • Speed " + String.format(Locale.US, "%.2fx", activeBotConfig.speed)
+                "Active: " + (ExtraVoices.isStudio(selectedVoiceEngine()) ? activeBotConfig.voiceName : ExtraVoices.engineLabel(selectedVoiceEngine())) + " • Speed " + String.format(Locale.US, "%.2fx", activeBotConfig.speed)
                         + " • " + VoiceProsody.languageNameForTag(activeBotConfig.languageTag),
-                "6 Voices", v -> openSettingsSubPage("voice")));
+                "Studio • Kokoro • Google", v -> openSettingsSubPage("voice")));
 
         col.addView(LuxeUi.settingsRow(this, theme, "Intelligence Tier & Brain",
                 "Active tier: " + (LiveReasoningEngine.DEFAULT_FRONTIER_MODEL.equals(activeModel) ? "Grok 4.7" : activeModel),
@@ -2403,8 +2553,8 @@ public class NativeActivity extends Activity {
                 "Connected", v -> openSettingsSubPage("cloud")));
 
         col.addView(LuxeUi.settingsRow(this, theme, "About & Release Installer",
-                "SourceHub v2.1.2 (vc23) • One-tap Install Latest APK",
-                "v2.1.2", v -> openSettingsSubPage("about")));
+                "SourceHub v2.1.4 (vc25) • One-tap Install Latest APK",
+                "v2.1.4", v -> openSettingsSubPage("about")));
     }
 
     private void openSettingsSubPage(String sub) {
@@ -2417,12 +2567,20 @@ public class NativeActivity extends Activity {
         switch (sub) {
             case "voice": {
                 card.addView(LuxeUi.backHeader(this, theme, "Voice & Studio Voices", v -> openSettingsSubPage("")));
+                String selEngine = selectedVoiceEngine();
+                String selDesc = ExtraVoices.isStudio(selEngine) ? "Studio Cloud Voice • " + activeBotConfig.voiceName
+                        : ExtraVoices.ENGINE_KOKORO_LOCAL.equals(selEngine) ? "Kokoro (Local Termux) • " + ExtraVoices.labelFor(ExtraVoices.KOKORO_LOCAL_VOICES, prefs.getString(ExtraVoices.PREF_KOKORO_LOCAL_VOICE, ExtraVoices.DEFAULT_KOKORO_VOICE))
+                        : ExtraVoices.ENGINE_KOKORO_CLOUD.equals(selEngine) ? "Kokoro (Cloud) • " + ExtraVoices.labelFor(ExtraVoices.KOKORO_CLOUD_VOICES, prefs.getString(ExtraVoices.PREF_KOKORO_CLOUD_VOICE, "coral"))
+                        : "Google Cloud • " + prefs.getString(ExtraVoices.PREF_GOOGLE_VOICE, ExtraVoices.DEFAULT_GOOGLE_VOICE);
+                card.addView(LuxeUi.body(this, theme, "Speaking now: " + selDesc + "  •  for " + activeBotConfig.displayName));
+                card.addView(LuxeUi.subheading(this, theme, "Studio Cloud Voices"));
                 card.addView(LuxeUi.body(this, theme, "Tap any Studio Cloud Voice to assign it to " + activeBotConfig.displayName + " immediately."));
                 LinearLayout r1 = new LinearLayout(this); r1.setOrientation(LinearLayout.HORIZONTAL);
                 LinearLayout r2 = new LinearLayout(this); r2.setOrientation(LinearLayout.HORIZONTAL);
                 for (int i = 0; i < VoiceProsody.CORE_VOICES.size(); i++) {
                     final String vn = VoiceProsody.CORE_VOICES.get(i).name;
-                    Button b = LuxeUi.goldButton(this, theme, vn, vn.equalsIgnoreCase(activeBotConfig.voiceName), v -> {
+                    Button b = LuxeUi.goldButton(this, theme, vn, ExtraVoices.isStudio(selectedVoiceEngine()) && vn.equalsIgnoreCase(activeBotConfig.voiceName), v -> {
+                        selectVoiceEngine(ExtraVoices.ENGINE_STUDIO, null, null);
                         activeBotConfig = new BotVoiceSettings.BotConfig(activeBotId, activeBotConfig.displayName, vn,
                                 activeBotConfig.speed, activeBotConfig.languageTag, activeBotConfig.neuralVoiceId);
                         botVoiceSettings.save(activeBotConfig);
@@ -2436,6 +2594,39 @@ public class NativeActivity extends Activity {
                 }
                 card.addView(r1);
                 card.addView(r2);
+
+                card.addView(LuxeUi.subheading(this, theme, "Kokoro Voices • Local (Termux)"));
+                card.addView(LuxeUi.body(this, theme, "Free Kokoro-82M on this tablet: kokoro-fastapi at 127.0.0.1:8880 or source_voice.py at 127.0.0.1:8096. If it isn't running, Cloud Kokoro speaks instead."));
+                addVoiceChoiceGrid(card, ExtraVoices.KOKORO_LOCAL_VOICES, ExtraVoices.ENGINE_KOKORO_LOCAL,
+                        ExtraVoices.PREF_KOKORO_LOCAL_VOICE, ExtraVoices.DEFAULT_KOKORO_VOICE);
+
+                card.addView(LuxeUi.subheading(this, theme, "Kokoro Voices • Cloud"));
+                card.addView(LuxeUi.body(this, theme, "Kokoro-82M (hexgrad/kokoro-82m) through your SourceHub Cloudflare Bridge. No setup needed."));
+                addVoiceChoiceGrid(card, ExtraVoices.KOKORO_CLOUD_VOICES, ExtraVoices.ENGINE_KOKORO_CLOUD,
+                        ExtraVoices.PREF_KOKORO_CLOUD_VOICE, "coral");
+
+                card.addView(LuxeUi.subheading(this, theme, "Google Cloud Voices"));
+                String gKey = googleTtsKey();
+                card.addView(LuxeUi.body(this, theme, gKey.isEmpty()
+                        ? "Studio, Neural2 and Chirp 3 HD voices. Add a Google Cloud TTS key below (or save a Gemini key); until then Studio Cloud Voice speaks."
+                        : "Studio, Neural2 and Chirp 3 HD voices • Google key ready. Tap a voice to hear it."));
+                addVoiceChoiceGrid(card, ExtraVoices.GOOGLE_VOICES, ExtraVoices.ENGINE_GOOGLE,
+                        ExtraVoices.PREF_GOOGLE_VOICE, ExtraVoices.DEFAULT_GOOGLE_VOICE);
+                final EditText gKeyField = LuxeUi.field(this, theme, "Google Cloud TTS API key (optional)");
+                gKeyField.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                card.addView(gKeyField);
+                card.addView(LuxeUi.goldButton(this, theme, "Save Google Cloud Key", false, v -> {
+                    String k = gKeyField.getText() == null ? "" : gKeyField.getText().toString().trim();
+                    prefs.edit().putString(ExtraVoices.PREF_GOOGLE_TTS_KEY, k).apply();
+                    Toast.makeText(this, k.isEmpty() ? "Google Cloud key cleared" : "Google Cloud key saved", Toast.LENGTH_SHORT).show();
+                    openSettingsSubPage("voice");
+                }));
+
+                card.addView(LuxeUi.goldButton(this, theme, "Use Studio Cloud Voice (" + activeBotConfig.voiceName + ")", false, v -> {
+                    selectVoiceEngine(ExtraVoices.ENGINE_STUDIO, null, null);
+                    previewSelectedVoice("Hi Kate, this is " + activeBotConfig.voiceName + ", your Studio Cloud Voice.");
+                    openSettingsSubPage("voice");
+                }));
                 Button advBtn = LuxeUi.goldButton(this, theme, "Open Speed, Language & Neural Packs", false, v -> showPerBotSettingsDialog());
                 card.addView(advBtn);
                 break;
@@ -2532,7 +2723,7 @@ public class NativeActivity extends Activity {
             default: {
                 card.addView(LuxeUi.backHeader(this, theme, "About & Release Installer", v -> openSettingsSubPage("")));
                 TextView relTv = LuxeUi.body(this, theme,
-                        "SourceHub v2.1.2 (versionCode 23)\n"
+                        "SourceHub v2.1.4 (versionCode 25)\n"
                         + "Samsung Galaxy Tab S11 • arm64-v8a • Unified Signing Key\n"
                         + "Tap below to download and install the latest signed APK directly.");
                 card.addView(relTv);

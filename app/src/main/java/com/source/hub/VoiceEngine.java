@@ -61,6 +61,10 @@ public final class VoiceEngine {
     private volatile MediaPlayer studioPlayer;
     private final AtomicBoolean studioMeterRunning = new AtomicBoolean(false);
     private volatile Runnable onBargeInCancelHook;
+    /** v2.1.4: optional Kokoro / Google Cloud output router (null = Studio Cloud Voices as before). */
+    public interface AltOutput { boolean speak(String text, boolean flushFirst); }
+    private volatile AltOutput altOutput;
+    private final AtomicBoolean altSpeaking = new AtomicBoolean(false);
 
     public VoiceEngine(Context ctx, Listener listener) {
         this.ctx = ctx.getApplicationContext();
@@ -118,6 +122,19 @@ public final class VoiceEngine {
             default:
                 return "coral";
         }
+    }
+
+    public void setAltOutput(AltOutput out) {
+        this.altOutput = out;
+    }
+
+    /** Starts playback of already-synthesized audio bytes (MP3 or WAV). */
+    public void playAudioBytes(byte[] bytes, String ext, Runnable onStart, Runnable onDone) {
+        if (bytes == null || bytes.length < 44) {
+            if (onDone != null) onDone.run();
+            return;
+        }
+        playStudioAudioBase64(Base64.encodeToString(bytes, Base64.NO_WRAP), onStart, onDone);
     }
 
     public void setOnBargeInCancelHook(Runnable hook) {
@@ -278,6 +295,22 @@ public final class VoiceEngine {
         return speaking.get();
     }
 
+    /** v2.1.4: stops current audio only (no barge-in cancel hook), used when a new spoken reply starts. */
+    public void stopAudioOnly() {
+        studioMeterRunning.set(false);
+        speaking.set(false);
+        MediaPlayer mp = studioPlayer;
+        studioPlayer = null;
+        if (mp != null) {
+            try { if (mp.isPlaying()) mp.stop(); } catch (Throwable ignored) {}
+            try { mp.release(); } catch (Throwable ignored) {}
+        }
+        if (neuralLibrary != null) neuralLibrary.stopPlayback();
+        if (tts != null) {
+            try { tts.stop(); } catch (Throwable ignored) {}
+        }
+    }
+
     public void stopSpeaking() {
         studioMeterRunning.set(false);
         speaking.set(false);
@@ -299,6 +332,18 @@ public final class VoiceEngine {
     }
 
     public void speakStreamingChunk(String text, boolean flushFirst) {
+        if (text == null || text.trim().isEmpty()) return;
+        AltOutput alt = altOutput;
+        if (alt != null) {
+            try {
+                if (alt.speak(text.trim(), flushFirst)) return;
+            } catch (Throwable ignored) {}
+        }
+        speakDefaultChunk(text, flushFirst);
+    }
+
+    /** Studio / neural-pack / built-in path used before v2.1.4 and as the last fallback. */
+    public void speakDefaultChunk(String text, boolean flushFirst) {
         if (text == null || text.trim().isEmpty()) return;
         if (neuralLibrary != null && !neuralVoiceId.isEmpty() && neuralLibrary.isInstalled(neuralVoiceId)) {
             if (flushFirst) neuralLibrary.stopPlayback();
