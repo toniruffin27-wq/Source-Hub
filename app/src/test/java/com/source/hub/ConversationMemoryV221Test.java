@@ -108,7 +108,7 @@ public class ConversationMemoryV221Test {
     }
 
     @Test
-    public void verifiedApkLinkPostsOnlyAfterGreenCiAndLiveAsset() {
+    public void verifiedApkLinkPostsOnlyAfterGreenCiAndLiveAsset() throws Exception {
         Instant start = Instant.parse("2026-12-20T22:00:00Z");
         String oldUrl = "https://github.com/toniruffin27-wq/Source-Hub/releases/download/v2.2.0/SourceHub-v2.2.0.apk";
         VerifiedReleaseGate.Asset stale = new VerifiedReleaseGate.Asset(
