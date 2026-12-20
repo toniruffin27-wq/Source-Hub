@@ -1568,10 +1568,28 @@ public class NativeActivity extends Activity {
         ImageView iv = new ImageView(this);
         iv.setAdjustViewBounds(true);
         iv.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        final float cornerRadius = LuxeUi.dp(this, 14);
+        iv.setOutlineProvider(new android.view.ViewOutlineProvider() {
+            @Override
+            public void getOutline(View view, android.graphics.Outline outline) {
+                outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(), cornerRadius);
+            }
+        });
+        iv.setClipToOutline(true);
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, LuxeUi.dp(this, 220));
-        lp.topMargin = LuxeUi.dp(this, 8);
+        lp.topMargin = LuxeUi.dp(this, 10);
         parent.addView(iv, lp);
+
+        if (uriOrUrl != null && (uriOrUrl.startsWith("http://") || uriOrUrl.startsWith("https://"))) {
+            TextView cap = new TextView(this);
+            cap.setText("Tap image to enlarge • Open source");
+            cap.setTextColor(theme.accentGold);
+            cap.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            cap.setPadding(0, LuxeUi.dp(this, 4), 0, 0);
+            cap.setOnClickListener(v -> openUrlInApp(uriOrUrl));
+            parent.addView(cap);
+        }
 
         bg.submit(() -> {
             Bitmap bmp = loadBitmapFromUriOrUrl(uriOrUrl);
@@ -1631,15 +1649,31 @@ public class NativeActivity extends Activity {
                 byte[] decoded = Base64.decode(b64, Base64.DEFAULT);
                 return BitmapFactory.decodeByteArray(decoded, 0, decoded.length);
             } else if (uriOrUrl.startsWith("http://") || uriOrUrl.startsWith("https://")) {
-                HttpURLConnection conn = (HttpURLConnection) new URL(uriOrUrl).openConnection();
-                conn.setConnectTimeout(6000);
-                conn.setReadTimeout(10000);
-                conn.setRequestProperty("User-Agent", "SourceHub/2.1.1");
-                try (InputStream is = conn.getInputStream()) {
-                    return BitmapFactory.decodeStream(is);
-                } finally {
-                    conn.disconnect();
+                String currentUrl = uriOrUrl;
+                for (int hop = 0; hop < 4; hop++) {
+                    HttpURLConnection conn = (HttpURLConnection) new URL(currentUrl).openConnection();
+                    conn.setInstanceFollowRedirects(true);
+                    conn.setConnectTimeout(7000);
+                    conn.setReadTimeout(12000);
+                    conn.setRequestProperty("User-Agent", WebSearchAndImageClient.USER_AGENT);
+                    conn.setRequestProperty("Accept", "image/webp,image/jpeg,image/png,image/*,*/*;q=0.8");
+                    try {
+                        int code = conn.getResponseCode();
+                        if (code >= 300 && code < 400) {
+                            String loc = conn.getHeaderField("Location");
+                            if (loc == null || loc.trim().isEmpty()) return null;
+                            currentUrl = new URL(new URL(currentUrl), loc.trim()).toString();
+                            continue;
+                        }
+                        if (code < 200 || code >= 300) return null;
+                        try (InputStream is = conn.getInputStream()) {
+                            return BitmapFactory.decodeStream(is);
+                        }
+                    } finally {
+                        conn.disconnect();
+                    }
                 }
+                return null;
             } else {
                 Uri uri = Uri.parse(uriOrUrl);
                 try (InputStream is = getContentResolver().openInputStream(uri)) {
@@ -1904,22 +1938,66 @@ public class NativeActivity extends Activity {
                     false,
                     activeBotConfig.displayName);
 
-            // Primary Studio Voice Turn via /ai/voice-turn (openai/gpt-audio -> studio MP3) for conversational live voice turns
-            boolean wantsMediaTool = !LiveReasoningEngine.extractImageQuery(text.trim()).isEmpty()
-                    || !LiveReasoningEngine.extractVideoPrompt(text.trim()).isEmpty();
-            if (fromKateVoice && !wantsMediaTool && attachedNow.isEmpty() && cfg.hasCloudBridge()
+            // Primary Studio Voice Turn via /ai/voice-turn with v2.1.5 live web search & inline web image fetching
+            String cleanText = text.trim();
+            String liveVideoPrompt = LiveReasoningEngine.extractVideoPrompt(cleanText);
+            String liveImageQuery = liveVideoPrompt.isEmpty() ? WebSearchAndImageClient.extractImageQuery(cleanText) : "";
+            String liveWebQuery = (liveVideoPrompt.isEmpty() && liveImageQuery.isEmpty())
+                    ? WebSearchAndImageClient.extractWebSearchQuery(cleanText) : "";
+            if (fromKateVoice && liveVideoPrompt.isEmpty() && attachedNow.isEmpty() && cfg.hasCloudBridge()
                     && (cfg.mode == LiveReasoningEngine.ProviderMode.AUTO || cfg.mode == LiveReasoningEngine.ProviderMode.CLOUD_FRONTIER)) {
+                String liveInlineImageUrl = "";
+                String voicePromptToSend = cleanText;
+
+                if (!liveImageQuery.isEmpty()) {
+                    runOnUiThread(() -> {
+                        if (topBotStatus != null) topBotStatus.setText("Searching web image • " + liveImageQuery);
+                    });
+                    WebSearchAndImageClient.ImageResult webImg = WebSearchAndImageClient.prefersAiGeneratedImage(cleanText)
+                            ? WebSearchAndImageClient.ImageResult.failure(liveImageQuery, "prefers-ai")
+                            : WebSearchAndImageClient.fetchWebImage(liveImageQuery);
+                    if (webImg.ok) {
+                        liveInlineImageUrl = webImg.imageUrl;
+                        voicePromptToSend = WebSearchAndImageClient.buildVoiceImagePrompt(cleanText, webImg);
+                    } else {
+                        String bridgeUrl = cloudServices.getEndpointUrl(CloudServices.KEY_EMAIL_WEBHOOK_URL);
+                        String studioImg = LiveReasoningEngine.generateBridgeImage(liveImageQuery, bridgeUrl, CloudServices.DEFAULT_BRIDGE_CLIENT_SECRET);
+                        if (!studioImg.isEmpty()) {
+                            liveInlineImageUrl = studioImg;
+                            WebSearchAndImageClient.ImageResult synth = new WebSearchAndImageClient.ImageResult(
+                                    true, liveImageQuery, liveImageQuery, studioImg, "", "SourceHub Studio", "image/jpeg", "");
+                            voicePromptToSend = WebSearchAndImageClient.buildVoiceImagePrompt(cleanText, synth);
+                        } else {
+                            WebSearchAndImageClient.ImageResult fallbackImg = WebSearchAndImageClient.fetchWebImage(liveImageQuery);
+                            if (fallbackImg.ok) {
+                                liveInlineImageUrl = fallbackImg.imageUrl;
+                                voicePromptToSend = WebSearchAndImageClient.buildVoiceImagePrompt(cleanText, fallbackImg);
+                            }
+                        }
+                    }
+                } else if (!liveWebQuery.isEmpty()) {
+                    runOnUiThread(() -> {
+                        if (topBotStatus != null) topBotStatus.setText("Searching live web • " + liveWebQuery);
+                    });
+                    List<LiveReasoningEngine.SearchSource> liveSources = WebSearchAndImageClient.searchWeb(
+                            liveWebQuery, cfg.bridgeUrl, cfg.bridgeClientSecret, 5);
+                    if (!liveSources.isEmpty()) {
+                        voicePromptToSend = WebSearchAndImageClient.buildVoiceSearchPrompt(cleanText, liveSources);
+                    }
+                }
+
                 runOnUiThread(() -> {
                     if (topBotStatus != null) topBotStatus.setText("Studio Voice • Connecting");
                 });
-                String sysPrompt = "You are " + activeBotConfig.displayName
-                        + ", Kate's warm, sharp SourceHub executive voice teammate. Speak naturally and concisely with zero markdown.";
+                String sysPrompt = WebSearchAndImageClient.buildLiveVoiceSystemPrompt(
+                        activeBotConfig.displayName, activeBotConfig.languageTag);
                 LiveReasoningEngine.VoiceTurnResult vtr = liveReasoning.requestVoiceTurn(
-                        cfg, text.trim(), activeBotConfig.voiceName, activeBotConfig.languageTag, sysPrompt);
+                        cfg, voicePromptToSend, activeBotConfig.voiceName, activeBotConfig.languageTag, sysPrompt);
+                final String finalInlineImg = liveInlineImageUrl;
                 if (vtr.ok && !vtr.transcript.isEmpty() && !liveReasoning.isCancelled()) {
                     runOnUiThread(() -> {
                         transcriptStore.append(activeThreadId, false, activeBotConfig.displayName,
-                                vtr.transcript, "", Collections.emptyList(), "Studio Voice (" + vtr.model + " / " + vtr.voice + ")");
+                                vtr.transcript, finalInlineImg, Collections.emptyList(), "Studio Voice (" + vtr.model + " / " + vtr.voice + ")");
                         threadStore.appendMessage(EcosystemPins.SOURCEHUB, "assistant", vtr.transcript);
                         finishLiveStreamingBubble();
                         if (topBotStatus != null) topBotStatus.setText("Speaking • Studio Voice");
@@ -1940,6 +2018,17 @@ public class NativeActivity extends Activity {
                     } else {
                         voiceEngine.speakStreamingChunk(vtr.transcript, true);
                     }
+                    return;
+                } else if (!finalInlineImg.isEmpty() && !liveReasoning.isCancelled()) {
+                    String directReply = "Here's a " + liveImageQuery + " picture I just pulled from the web and displayed right in your chat.";
+                    runOnUiThread(() -> {
+                        transcriptStore.append(activeThreadId, false, activeBotConfig.displayName,
+                                directReply, finalInlineImg, Collections.emptyList(), "Live Web Image");
+                        threadStore.appendMessage(EcosystemPins.SOURCEHUB, "assistant", directReply);
+                        finishLiveStreamingBubble();
+                        renderChatTranscriptFromStore();
+                    });
+                    voiceEngine.speakStreamingChunk(directReply, true);
                     return;
                 }
             }
@@ -2074,8 +2163,14 @@ public class NativeActivity extends Activity {
             case "generate_image": {
                 String q = args != null ? args.optString("query", req) : req;
                 String bridgeUrl = cloudServices.getEndpointUrl(CloudServices.KEY_EMAIL_WEBHOOK_URL);
-                String studioImg = LiveReasoningEngine.generateBridgeImage(q, bridgeUrl, CloudServices.DEFAULT_BRIDGE_CLIENT_SECRET);
-                return !studioImg.isEmpty() ? studioImg : LiveReasoningEngine.fetchPublicImageUrl(q);
+                if (WebSearchAndImageClient.prefersAiGeneratedImage(req)) {
+                    String studioImg = LiveReasoningEngine.generateBridgeImage(q, bridgeUrl, CloudServices.DEFAULT_BRIDGE_CLIENT_SECRET);
+                    if (!studioImg.isEmpty()) return studioImg;
+                    return LiveReasoningEngine.fetchPublicImageUrl(q);
+                }
+                String webImgUrl = LiveReasoningEngine.fetchPublicImageUrl(q);
+                if (!webImgUrl.isEmpty()) return webImgUrl;
+                return LiveReasoningEngine.generateBridgeImage(q, bridgeUrl, CloudServices.DEFAULT_BRIDGE_CLIENT_SECRET);
             }
             case "generate_video": {
                 String prompt = args != null ? args.optString("prompt", req) : req;
@@ -2553,8 +2648,8 @@ public class NativeActivity extends Activity {
                 "Connected", v -> openSettingsSubPage("cloud")));
 
         col.addView(LuxeUi.settingsRow(this, theme, "About & Release Installer",
-                "SourceHub v2.1.4 (vc25) • One-tap Install Latest APK",
-                "v2.1.4", v -> openSettingsSubPage("about")));
+                "SourceHub v2.1.5 (vc26) • One-tap Install Latest APK",
+                "v2.1.5", v -> openSettingsSubPage("about")));
     }
 
     private void openSettingsSubPage(String sub) {
@@ -2723,7 +2818,7 @@ public class NativeActivity extends Activity {
             default: {
                 card.addView(LuxeUi.backHeader(this, theme, "About & Release Installer", v -> openSettingsSubPage("")));
                 TextView relTv = LuxeUi.body(this, theme,
-                        "SourceHub v2.1.4 (versionCode 25)\n"
+                        "SourceHub v2.1.5 (versionCode 26)\n"
                         + "Samsung Galaxy Tab S11 • arm64-v8a • Unified Signing Key\n"
                         + "Tap below to download and install the latest signed APK directly.");
                 card.addView(relTv);

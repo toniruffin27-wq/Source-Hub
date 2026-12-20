@@ -428,19 +428,43 @@ public final class LiveReasoningEngine {
         }
 
         String imageQuery = videoPrompt.isEmpty() ? extractImageQuery(cleanInput) : "";
-        if (!imageQuery.isEmpty() && toolExecutor != null) {
+        if (!imageQuery.isEmpty()) {
             try {
-                String imgResult = toolExecutor.executeTool("generate_image", new JSONObject().put("query", imageQuery));
+                String imgResult = "";
+                if (toolExecutor != null) {
+                    imgResult = toolExecutor.executeTool("generate_image",
+                            new JSONObject().put("query", imageQuery).put("request", cleanInput));
+                }
+                if (imgResult == null || !(imgResult.startsWith("http://") || imgResult.startsWith("https://") || imgResult.startsWith("data:image/"))) {
+                    WebSearchAndImageClient.ImageResult webImg = WebSearchAndImageClient.fetchWebImage(imageQuery);
+                    if (webImg.ok) imgResult = webImg.imageUrl;
+                }
                 if (imgResult != null && (imgResult.startsWith("http://") || imgResult.startsWith("https://") || imgResult.startsWith("data:image/"))) {
                     inlineImageUrl = imgResult.trim();
-                    toolObservations.add("generate_image(" + imageQuery + ") -> " + (inlineImageUrl.startsWith("data:") ? "inline-studio-image" : inlineImageUrl));
+                    toolObservations.add("web_image(" + imageQuery + ") -> " + (inlineImageUrl.startsWith("data:") ? "inline-studio-image" : inlineImageUrl));
                     trace.append("\nInline Image: ").append(inlineImageUrl.startsWith("data:") ? "SourceHub Cloud Studio Image" : inlineImageUrl);
-                    if (callback != null) callback.onToolStep("generate_image", "Image ready");
+                    if (callback != null) callback.onToolStep("web_image", "Image ready");
                 }
             } catch (Exception ignored) {}
         }
 
+        String webSearchQuery = (videoPrompt.isEmpty() && imageQuery.isEmpty())
+                ? WebSearchAndImageClient.extractWebSearchQuery(cleanInput) : "";
+        List<SearchSource> liveWebSources = Collections.emptyList();
+        if (!webSearchQuery.isEmpty() || cfg.deepSearch) {
+            String q = !webSearchQuery.isEmpty() ? webSearchQuery : cleanInput;
+            if (callback != null) callback.onToolStep("web_search", "Searching live web for " + q);
+            liveWebSources = WebSearchAndImageClient.searchWeb(q, cfg.bridgeUrl, cfg.bridgeClientSecret, 5);
+            if (!liveWebSources.isEmpty()) {
+                toolObservations.add("web_search(" + q + ") -> " + liveWebSources.size() + " live sources");
+                trace.append("\nLive Web Search: ").append(liveWebSources.size()).append(" source(s) for ").append(q);
+            }
+        }
+
         String enrichedUserPrompt = buildEnrichedUserPrompt(cleanInput, safeAttachments, analysis, inlineImageUrl);
+        if (!liveWebSources.isEmpty()) {
+            enrichedUserPrompt += formatDeepSearchContext(liveWebSources);
+        }
         String systemPrompt = buildSystemPrompt(cfg, analysis);
 
         String providerUsed = "ON_DEVICE_FALLBACK";
@@ -598,6 +622,7 @@ public final class LiveReasoningEngine {
         sb.append("- Available tools: self_heal_repo, ecosystem_app_pipeline, create_new_app, build_order_plan, ")
           .append("spec_contradiction_scan, memory_search, memory_save, cloud_computer_exec, cloud_webhook_post, ")
           .append("cloud_status, termux_run, vault_lookup, skills_match, routines_list, web_fetch, browser_hands, web_download, github_research, mcp_call, ecosystem_broadcast, generate_image, generate_video.\n");
+        sb.append("- You HAVE live web search, live web image fetching (rendered inline directly inside Kate's chat bubbles), Studio/Kokoro/Google voices, Termux/Ollama local models, encrypted Vault, Pages, Routines, Skills, Browser Hands, and Connectors. NEVER claim you cannot browse the web, search the web, or fetch/show images.\n");
         sb.append("- For on-demand web browsing use web_fetch({url}); for clicking/tapping/touching/filling/downloading on a page use browser_hands({url, actions}); for direct file downloads posted into chat use web_download({url, filename}); for finding open-source GitHub repos to add a capability use github_research({query}).\n");
 
         if (analysis != null && !analysis.relevantMemories.isEmpty()) {
@@ -646,7 +671,9 @@ public final class LiveReasoningEngine {
             sb.append("\n\nSystem note (honest blockers detected): ").append(String.join(" ", analysis.honestBlockers));
         }
         if (!inlineImageUrl.isEmpty()) {
-            sb.append("\n\nImage already fetched and displayed inline: ").append(inlineImageUrl);
+            sb.append("\n\n[SourceHub Live Web Image Result — ALREADY FETCHED AND DISPLAYED INLINE IN KATE'S CHAT]: ")
+              .append(inlineImageUrl)
+              .append("\nConfirm warmly and concisely that you pulled this image from the web and displayed it right in Kate's chat. Never say you cannot fetch images.");
         }
         return sb.toString();
     }
@@ -900,10 +927,7 @@ public final class LiveReasoningEngine {
     }
 
     public static String extractImageQuery(String text) {
-        if (text == null) return "";
-        Matcher m = Pattern.compile("(?i)(?:give me|show me|find|generate|create|draw)\\s+(?:a\\s+|an\\s+)?(?:picture|image|photo|illustration)\\s+(?:of\\s+)?([^.!?;\\n]{2,80})").matcher(text);
-        if (m.find()) return m.group(1).trim();
-        return "";
+        return WebSearchAndImageClient.extractImageQuery(text);
     }
 
 
@@ -930,7 +954,7 @@ public final class LiveReasoningEngine {
             conn.setRequestMethod("GET");
             conn.setConnectTimeout(4500);
             conn.setReadTimeout(6500);
-            conn.setRequestProperty("User-Agent", "SourceHub/2.1.0");
+            conn.setRequestProperty("User-Agent", WebSearchAndImageClient.USER_AGENT);
             if (conn.getResponseCode() == 200) {
                 StringBuilder sb = new StringBuilder();
                 try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
@@ -968,42 +992,8 @@ public final class LiveReasoningEngine {
     }
 
     public static String fetchPublicImageUrl(String query) {
-        if (query == null || query.trim().isEmpty()) return "";
-        try {
-            String encoded = URLEncoder.encode(query.trim(), "UTF-8");
-            URL url = new URL("https://en.wikipedia.org/w/api.php?action=query&format=json&prop=pageimages&generator=search&gsrsearch="
-                    + encoded + "&gsrlimit=3&piprop=original|thumbnail&pithumbsize=800");
-            HttpURLConnection conn = (HttpURLConnection) url.openConnection();
-            conn.setRequestMethod("GET");
-            conn.setConnectTimeout(4500);
-            conn.setReadTimeout(6000);
-            conn.setRequestProperty("User-Agent", "SourceHub/2.1.0");
-            if (conn.getResponseCode() == 200) {
-                StringBuilder sb = new StringBuilder();
-                try (BufferedReader br = new BufferedReader(new InputStreamReader(conn.getInputStream(), StandardCharsets.UTF_8))) {
-                    String line;
-                    while ((line = br.readLine()) != null) sb.append(line);
-                }
-                JSONObject root = new JSONObject(sb.toString());
-                JSONObject pages = root.optJSONObject("query") != null
-                        ? root.optJSONObject("query").optJSONObject("pages") : null;
-                if (pages != null) {
-                    JSONArray names = pages.names();
-                    if (names != null) {
-                        for (int i = 0; i < names.length(); i++) {
-                            JSONObject p = pages.optJSONObject(names.getString(i));
-                            if (p == null) continue;
-                            JSONObject thumb = p.optJSONObject("thumbnail");
-                            if (thumb != null && thumb.has("source")) return thumb.getString("source");
-                            JSONObject orig = p.optJSONObject("original");
-                            if (orig != null && orig.has("source")) return orig.getString("source");
-                        }
-                    }
-                }
-            }
-            conn.disconnect();
-        } catch (Exception ignored) {}
-        return "";
+        WebSearchAndImageClient.ImageResult res = WebSearchAndImageClient.fetchWebImage(query);
+        return res.ok ? res.imageUrl : "";
     }
 
     public static String sanitizeConversationalReply(String reply) {
