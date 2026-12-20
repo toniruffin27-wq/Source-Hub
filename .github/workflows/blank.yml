@@ -180,7 +180,7 @@ jobs:
           Built from \`${GITHUB_SHA}\` (CI run \`${GITHUB_RUN_ID}\`).
           EOF
           sed -i 's/^          //' /tmp/release-notes.md
-          sed -i -e "s/\\${TAG}/${TAG}/g" -e "s#\\${FILE}#${FILE}#g" -e "s#\\$DL_URL#${DL_URL}#g" -e 's/\\`/`/g' /tmp/release-notes.md
+          sed -i -e 's/[$]{TAG}/'"${TAG}"'/g' -e 's#[$]{FILE}#'"${FILE}"'#g' -e 's#[$]DL_URL#'"${DL_URL}"'#g' -e 's/[\\]`/`/g' /tmp/release-notes.md
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" "$FILE" --clobber
             gh release edit "$TAG" --target "$GITHUB_SHA" --title "SourceHub $TAG" --notes-file /tmp/release-notes.md
