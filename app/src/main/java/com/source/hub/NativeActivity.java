@@ -115,6 +115,12 @@ public class NativeActivity extends Activity {
     // Core engines
     private final ExecutorService bg = Executors.newCachedThreadPool();
     private VoiceEngine voiceEngine;
+    private FullDuplexVoiceEngine fullDuplexEngine;
+    private VoiceCloningEngine voiceCloningEngine;
+    private String voiceCatalogCategory = VoiceCatalog.CAT_ALL;
+    private String voiceCatalogQuery = "";
+    private File lastCloneSampleWav;
+    private int lastCloneSampleSec = 0;
     private NeuralVoiceLibrary neuralVoiceLibrary;
     private BotVoiceSettings botVoiceSettings;
     private ChatTranscriptStore transcriptStore;
@@ -261,7 +267,46 @@ public class NativeActivity extends Activity {
         });
         voiceEngine.setNeuralLibrary(neuralVoiceLibrary);
         voiceEngine.setAltOutput(this::routeAltVoiceOutput);
-        voiceEngine.setOnBargeInCancelHook(() -> { altVoiceGen.incrementAndGet(); liveReasoning.cancelActiveStream(); });
+        voiceCloningEngine = new VoiceCloningEngine(new File(dir, "voice-clones"));
+        fullDuplexEngine = new FullDuplexVoiceEngine();
+        fullDuplexEngine.setExternalBargeInHook(() -> {
+            altVoiceGen.incrementAndGet();
+            voiceEngine.stopAudioOnly();
+            liveReasoning.cancelActiveStream();
+        });
+        fullDuplexEngine.setCallback(new FullDuplexVoiceEngine.Callback() {
+            @Override public void onStateChanged(FullDuplexVoiceEngine.State st, String transportLabel) {
+                runOnUiThread(() -> {
+                    if (topBotStatus != null && fullDuplexEngine.isActive()) {
+                        topBotStatus.setText(st.name() + " • " + transportLabel);
+                    }
+                });
+            }
+            @Override public void onTranscriptDelta(String speaker, String text, boolean isFinal) {
+                if (isFinal && text != null && !text.trim().isEmpty()) {
+                    runOnUiThread(() -> {
+                        boolean isUser = !"assistant".equals(speaker);
+                        transcriptStore.append(activeThreadId, isUser, isUser ? "Kate (Voice)" : activeBotConfig.displayName, text.trim(), "", Collections.emptyList(), "");
+                        renderChatTranscriptFromStore();
+                    });
+                }
+            }
+            @Override public void onBackgroundResult(String tag, String summary) {
+                runOnUiThread(() -> {
+                    if (liveActivityText != null) liveActivityText.setText("BG [" + tag + "]: " + summary);
+                });
+            }
+            @Override public void onError(String message) {
+                runOnUiThread(() -> {
+                    if (topBotStatus != null) topBotStatus.setText(message);
+                });
+            }
+        });
+        voiceEngine.setOnBargeInCancelHook(() -> {
+            altVoiceGen.incrementAndGet();
+            liveReasoning.cancelActiveStream();
+            if (fullDuplexEngine != null && fullDuplexEngine.isActive()) fullDuplexEngine.bargeIn();
+        });
         voiceEngine.applyBotSettings(activeBotConfig);
         voiceEngine.setMode(activeMode);
 
@@ -505,7 +550,18 @@ public class NativeActivity extends Activity {
         }
         voiceEngine.applyBotSettings(activeBotConfig);
         liveCallStartedAtMs = System.currentTimeMillis();
-        voiceEngine.startLiveCall();
+        boolean fullDuplexOn = prefs.getBoolean(FullDuplexVoiceEngine.PREF_FULL_DUPLEX_ENABLED, true);
+        String openAiKey = prefs.getString(FullDuplexVoiceEngine.PREF_OPENAI_REALTIME_KEY, "");
+        if (fullDuplexOn && fullDuplexEngine != null) {
+            String customInstr = prefs.getString(VoiceProsody.PREF_CUSTOM_MODE_PROMPT, "");
+            String directive = VoiceProsody.buildModeAndLanguageDirective(activeMode, customInstr, activeBotConfig.languageTag);
+            fullDuplexEngine.start(openAiKey, activeBotConfig.voiceName, activeMode, activeBotConfig.languageTag, directive);
+            if (!FullDuplexVoiceEngine.TRANSPORT_OPENAI_REALTIME.equals(fullDuplexEngine.getActiveTransport())) {
+                voiceEngine.startLiveCall();
+            }
+        } else {
+            voiceEngine.startLiveCall();
+        }
         LiveCallService.startCallForeground(this, activeBotConfig.displayName, false);
         syncCallBarControls();
     }
@@ -518,6 +574,7 @@ public class NativeActivity extends Activity {
             liveCallStartedAtMs = 0L;
             renderChatTranscriptFromStore();
         }
+        if (fullDuplexEngine != null) fullDuplexEngine.stop();
         voiceEngine.stopLiveCall();
         LiveCallService.stopCallForeground(this);
         if (liveWhisperView != null) liveWhisperView.setVisibility(View.GONE);
@@ -970,6 +1027,16 @@ public class NativeActivity extends Activity {
                     return new AltClip(ExtraVoices.cloudKokoroSynth(CloudServices.DEFAULT_CLOUDFLARE_BRIDGE_URL,
                             CloudServices.DEFAULT_BRIDGE_CLIENT_SECRET, text, studioNameForKokoro(v)), true);
                 }
+            }
+            if (ExtraVoices.ENGINE_CLONED.equals(engine) && voiceCloningEngine != null) {
+                String cloneId = prefs.getString(VoiceCloningEngine.PREF_ACTIVE_CLONE_ID, "");
+                VoiceCloningEngine.ClonedVoice cv = voiceCloningEngine.findCloneById(cloneId);
+                if (cv != null) {
+                    String elKey = prefs.getString(VoiceCloningEngine.PREF_ELEVENLABS_KEY, "");
+                    byte[] audio = VoiceCloningEngine.synthesizeClonedSpeech(cv, text, elKey);
+                    if (audio != null && audio.length >= 200) return new AltClip(audio, true);
+                }
+                return new AltClip(null, true);
             }
             if (ExtraVoices.ENGINE_KOKORO_CLOUD.equals(engine)) {
                 return new AltClip(ExtraVoices.cloudKokoroSynth(CloudServices.DEFAULT_CLOUDFLARE_BRIDGE_URL,
@@ -2182,8 +2249,21 @@ public class NativeActivity extends Activity {
                 return selfHealer.healEcosystemRepo(repo, ghToken, 3);
             }
             case "ecosystem_app_pipeline": {
-                AppManagerPipeline.AppTarget target = AppManagerPipeline.findByNameOrRepo(req);
+                AppManagerPipeline.AppTarget target = AppManagerPipeline.findTargetDynamic(req, ghToken);
                 return AppManagerPipeline.runPipeline(this, target, "upgrade", ghToken, true);
+            }
+            case "edit_repo_file": {
+                String repoArg = args != null ? args.optString("repo", req) : req;
+                String filePath = args != null ? args.optString("path", "README.md") : "README.md";
+                String instr = args != null ? args.optString("instruction", req) : req;
+                AppManagerPipeline.AppTarget target = AppManagerPipeline.findTargetDynamic(repoArg, ghToken);
+                return AppManagerPipeline.editAndUpgradeRepoFile(this, target, filePath, instr, ghToken);
+            }
+            case "list_all_repos": {
+                List<AppManagerPipeline.AppTarget> all = AppManagerPipeline.discoverAllAccountTargets(ghToken);
+                StringBuilder sb = new StringBuilder("GitHub Repositories (" + all.size() + "):\n");
+                for (AppManagerPipeline.AppTarget t : all) sb.append("- ").append(t.displayName).append(" (").append(t.repo).append(")\n");
+                return sb.toString().trim();
             }
             case "memory_save": {
                 if (!req.isEmpty()) {
@@ -2396,39 +2476,88 @@ public class NativeActivity extends Activity {
         col.addView(appCard);
     }
 
-    // ==================== PAGE 3: ECOSYSTEM HUB ====================
+    // ==================== PAGE 3: ECOSYSTEM HUB & ALL-REPO MANAGER ====================
     private void buildPageEcosystemHub(LinearLayout col) {
         LinearLayout card = LuxeUi.card(this, theme);
-        card.addView(LuxeUi.heading(this, theme, "Central Ecosystem Hub & One-Button App Manager"));
-        card.addView(LuxeUi.body(this, theme, "Shared Cert SHA-256: " + EcosystemPins.CERT_SHARED.substring(0, 16) + "..."));
-        TextView logOut = LuxeUi.body(this, theme, "Tap any app below to launch, upgrade, or self-heal via GitHub Actions.");
-        for (AppManagerPipeline.AppTarget target : AppManagerPipeline.TARGETS) {
-            LinearLayout rowCard = LuxeUi.card(this, theme);
-            rowCard.addView(LuxeUi.subheading(this, theme, target.displayName + " (" + target.packageName + ")"));
-            Button launch = LuxeUi.goldButton(this, theme, "Launch", false, v -> {
-                Intent i = getPackageManager().getLaunchIntentForPackage(target.packageName);
-                if (i != null) startActivity(i);
-                else Toast.makeText(this, target.displayName + " not installed yet", Toast.LENGTH_SHORT).show();
-            });
-            Button upgrade = LuxeUi.goldButton(this, theme, "Upgrade", true, v -> bg.submit(() -> {
-                String res = AppManagerPipeline.runPipeline(this, target, "upgrade", getGitHubToken(), true);
-                runOnUiThread(() -> logOut.setText(res));
-            }));
-            Button heal = LuxeUi.goldButton(this, theme, "Self-Heal", false, v -> bg.submit(() -> {
-                String res = selfHealer.healEcosystemRepo(target.repo, getGitHubToken(), 3);
-                runOnUiThread(() -> logOut.setText(res));
-            }));
-            Button installApk = LuxeUi.goldButton(this, theme, "Install APK", true, v -> bg.submit(() -> {
-                runOnUiThread(() -> logOut.setText("Downloading latest " + target.displayName + " release APK..."));
-                String res = AppManagerPipeline.installLatestReleaseApk(this, target, getGitHubToken());
-                runOnUiThread(() -> logOut.setText(res));
-            }));
-            rowCard.addView(LuxeUi.buttonRow(this, installApk, launch));
-            rowCard.addView(LuxeUi.buttonRow(this, upgrade, heal));
-            col.addView(rowCard);
-        }
+        card.addView(LuxeUi.heading(this, theme, "All-Repo Manager & One-Button App Installer"));
+        card.addView(LuxeUi.body(this, theme, "Dynamically manages ALL repositories in toniruffin27-wq (core apps, Source Music, and every new app you create) via zero-paste Cloudflare Bridge."));
+        final TextView logOut = LuxeUi.body(this, theme, "Loading all repositories in your GitHub account...");
         card.addView(logOut);
+
+        // AI Edit / Fix / Upgrade Any Repo File
+        card.addView(LuxeUi.subheading(this, theme, "Edit, Fix, Change or Upgrade Any Repo File"));
+        final EditText repoField = LuxeUi.field(this, theme, "Repository (e.g. toniruffin27-wq/Source-Hub or source-music)");
+        final EditText pathField = LuxeUi.field(this, theme, "File path (e.g. app/build.gradle or README.md)");
+        final EditText instrField = LuxeUi.field(this, theme, "Describe the exact edit, fix, change, or upgrade...");
+        card.addView(repoField);
+        card.addView(pathField);
+        card.addView(instrField);
+        card.addView(LuxeUi.goldButton(this, theme, "AI Edit, Commit to main & Trigger CI Build", true, v -> bg.submit(() -> {
+            String rQuery = repoField.getText() == null ? "" : repoField.getText().toString().trim();
+            String fPath = pathField.getText() == null ? "" : pathField.getText().toString().trim();
+            String instr = instrField.getText() == null ? "" : instrField.getText().toString().trim();
+            runOnUiThread(() -> logOut.setText("Applying AI edit to " + rQuery + " -> " + fPath + "..."));
+            AppManagerPipeline.AppTarget target = AppManagerPipeline.findTargetDynamic(rQuery, getGitHubToken());
+            String res = AppManagerPipeline.editAndUpgradeRepoFile(this, target, fPath, instr, getGitHubToken());
+            runOnUiThread(() -> logOut.setText(res));
+        })));
+
+        final LinearLayout reposListHost = new LinearLayout(this);
+        reposListHost.setOrientation(LinearLayout.VERTICAL);
+
+        final Runnable loadAllRepos = () -> bg.submit(() -> {
+            List<AppManagerPipeline.AppTarget> allTargets = AppManagerPipeline.discoverAllAccountTargets(getGitHubToken());
+            runOnUiThread(() -> {
+                reposListHost.removeAllViews();
+                logOut.setText("Connected: " + allTargets.size() + " repositories ready for Edit, Fix, Upgrade & APK Install.");
+                for (final AppManagerPipeline.AppTarget target : allTargets) {
+                    LinearLayout rowCard = LuxeUi.card(this, theme);
+                    String subLabel = target.packageName.isEmpty() ? target.repo : (target.repo + " • " + target.packageName);
+                    rowCard.addView(LuxeUi.subheading(this, theme, target.displayName));
+                    rowCard.addView(LuxeUi.body(this, theme, subLabel));
+                    Button installApk = LuxeUi.goldButton(this, theme, "Install APK", true, v -> bg.submit(() -> {
+                        runOnUiThread(() -> logOut.setText("Downloading latest " + target.displayName + " release APK..."));
+                        String res = AppManagerPipeline.installLatestReleaseApk(this, target, getGitHubToken());
+                        runOnUiThread(() -> logOut.setText(res));
+                    }));
+                    Button editBtn = LuxeUi.goldButton(this, theme, "Edit / Fix", false, v -> {
+                        repoField.setText(target.repo);
+                        if (pathField.getText() == null || pathField.getText().toString().trim().isEmpty()) {
+                            pathField.setText("app/src/main/java");
+                        }
+                        Toast.makeText(this, "Selected " + target.repo + " for editing above", Toast.LENGTH_SHORT).show();
+                    });
+                    Button upgrade = LuxeUi.goldButton(this, theme, "Upgrade CI", true, v -> bg.submit(() -> {
+                        runOnUiThread(() -> logOut.setText("Triggering CI upgrade for " + target.repo + "..."));
+                        String res = AppManagerPipeline.runPipeline(this, target, "upgrade", getGitHubToken(), true);
+                        runOnUiThread(() -> logOut.setText(res));
+                    }));
+                    Button heal = LuxeUi.goldButton(this, theme, "Self-Heal", false, v -> bg.submit(() -> {
+                        runOnUiThread(() -> logOut.setText("Self-healing " + target.repo + "..."));
+                        String res = selfHealer.healEcosystemRepo(target.repo, getGitHubToken(), 3);
+                        runOnUiThread(() -> logOut.setText(res));
+                    }));
+                    rowCard.addView(LuxeUi.buttonRow(this, installApk, editBtn));
+                    rowCard.addView(LuxeUi.buttonRow(this, upgrade, heal));
+                    if (!target.packageName.isEmpty()) {
+                        rowCard.addView(LuxeUi.goldButton(this, theme, "Launch " + target.displayName, false, v -> {
+                            Intent i = getPackageManager().getLaunchIntentForPackage(target.packageName);
+                            if (i != null) startActivity(i);
+                            else Toast.makeText(this, target.displayName + " not installed yet", Toast.LENGTH_SHORT).show();
+                        }));
+                    }
+                    reposListHost.addView(rowCard);
+                }
+            });
+        });
+
+        card.addView(LuxeUi.goldButton(this, theme, "Refresh All GitHub Repositories", false, v -> {
+            logOut.setText("Refreshing all repositories in toniruffin27-wq...");
+            loadAllRepos.run();
+        }));
         col.addView(card);
+        col.addView(reposListHost);
+        loadAllRepos.run();
     }
 
     // ==================== PAGE 4: CLOUD SERVICES (PRE-WIRED CLOUDFLARE BRIDGE) ====================
@@ -2648,8 +2777,8 @@ public class NativeActivity extends Activity {
                 "Connected", v -> openSettingsSubPage("cloud")));
 
         col.addView(LuxeUi.settingsRow(this, theme, "About & Release Installer",
-                "SourceHub v2.1.5 (vc26) • One-tap Install Latest APK",
-                "v2.1.5", v -> openSettingsSubPage("about")));
+                "SourceHub v2.2.0 (vc27) • One-tap Install Latest APK",
+                "v2.2.0", v -> openSettingsSubPage("about")));
     }
 
     private void openSettingsSubPage(String sub) {
@@ -2661,52 +2790,254 @@ public class NativeActivity extends Activity {
         LinearLayout card = LuxeUi.card(this, theme);
         switch (sub) {
             case "voice": {
-                card.addView(LuxeUi.backHeader(this, theme, "Voice & Studio Voices", v -> openSettingsSubPage("")));
+                card.addView(LuxeUi.backHeader(this, theme, "Voice, Full-Duplex S2S & 84+ Catalog", v -> openSettingsSubPage("")));
                 String selEngine = selectedVoiceEngine();
-                String selDesc = ExtraVoices.isStudio(selEngine) ? "Studio Cloud Voice • " + activeBotConfig.voiceName
+                String selCatalogId = prefs.getString(VoiceCatalog.PREF_SELECTED_CATALOG_ID, "studio:eve");
+                VoiceCatalog.VoiceItem selItem = VoiceCatalog.findById(selCatalogId);
+                String selDesc = ExtraVoices.ENGINE_CLONED.equals(selEngine) ? "Cloned Voice"
+                        : ExtraVoices.isStudio(selEngine) ? "Studio Cloud Voice • " + activeBotConfig.voiceName
                         : ExtraVoices.ENGINE_KOKORO_LOCAL.equals(selEngine) ? "Kokoro (Local Termux) • " + ExtraVoices.labelFor(ExtraVoices.KOKORO_LOCAL_VOICES, prefs.getString(ExtraVoices.PREF_KOKORO_LOCAL_VOICE, ExtraVoices.DEFAULT_KOKORO_VOICE))
                         : ExtraVoices.ENGINE_KOKORO_CLOUD.equals(selEngine) ? "Kokoro (Cloud) • " + ExtraVoices.labelFor(ExtraVoices.KOKORO_CLOUD_VOICES, prefs.getString(ExtraVoices.PREF_KOKORO_CLOUD_VOICE, "coral"))
                         : "Google Cloud • " + prefs.getString(ExtraVoices.PREF_GOOGLE_VOICE, ExtraVoices.DEFAULT_GOOGLE_VOICE);
-                card.addView(LuxeUi.body(this, theme, "Speaking now: " + selDesc + "  •  for " + activeBotConfig.displayName));
-                card.addView(LuxeUi.subheading(this, theme, "Studio Cloud Voices"));
-                card.addView(LuxeUi.body(this, theme, "Tap any Studio Cloud Voice to assign it to " + activeBotConfig.displayName + " immediately."));
-                LinearLayout r1 = new LinearLayout(this); r1.setOrientation(LinearLayout.HORIZONTAL);
-                LinearLayout r2 = new LinearLayout(this); r2.setOrientation(LinearLayout.HORIZONTAL);
-                for (int i = 0; i < VoiceProsody.CORE_VOICES.size(); i++) {
-                    final String vn = VoiceProsody.CORE_VOICES.get(i).name;
-                    Button b = LuxeUi.goldButton(this, theme, vn, ExtraVoices.isStudio(selectedVoiceEngine()) && vn.equalsIgnoreCase(activeBotConfig.voiceName), v -> {
-                        selectVoiceEngine(ExtraVoices.ENGINE_STUDIO, null, null);
-                        activeBotConfig = new BotVoiceSettings.BotConfig(activeBotId, activeBotConfig.displayName, vn,
-                                activeBotConfig.speed, activeBotConfig.languageTag, activeBotConfig.neuralVoiceId);
-                        botVoiceSettings.save(activeBotConfig);
-                        voiceEngine.applyBotSettings(activeBotConfig);
-                        voiceEngine.speakStreamingChunk("Hi Kate, this is " + vn + " ready to help.", true);
+                card.addView(LuxeUi.body(this, theme, "Active: " + selDesc + " • Mode: " + activeMode + " • " + VoiceProsody.languageNameForTag(activeBotConfig.languageTag)));
+
+                // --- 1. Full-Duplex Speech-to-Speech (S2S) ---
+                boolean fullDuplexOn = prefs.getBoolean(FullDuplexVoiceEngine.PREF_FULL_DUPLEX_ENABLED, true);
+                String openAiRtKey = prefs.getString(FullDuplexVoiceEngine.PREF_OPENAI_REALTIME_KEY, "");
+                String activeTransport = FullDuplexVoiceEngine.transportLabel(FullDuplexVoiceEngine.selectTransport(openAiRtKey));
+                card.addView(LuxeUi.subheading(this, theme, "Full-Duplex Speech-to-Speech (S2S)"));
+                card.addView(LuxeUi.body(this, theme, "Transport: " + activeTransport + " • Low-latency turn-taking (" + FullDuplexVoiceEngine.LOW_LATENCY_SILENCE_MS + "ms VAD), background reasoning & instant barge-in."));
+                card.addView(LuxeUi.goldButton(this, theme,
+                        fullDuplexOn ? "Full-Duplex S2S: ON (" + activeTransport + ")" : "Full-Duplex S2S: OFF (Tap to Enable)",
+                        fullDuplexOn, v -> {
+                            prefs.edit().putBoolean(FullDuplexVoiceEngine.PREF_FULL_DUPLEX_ENABLED, !fullDuplexOn).apply();
+                            openSettingsSubPage("voice");
+                        }));
+                final EditText oaKeyField = LuxeUi.field(this, theme, "Optional OpenAI API key (enables OpenAI Realtime WebSocket S2S)");
+                oaKeyField.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                card.addView(oaKeyField);
+                card.addView(LuxeUi.goldButton(this, theme, "Save OpenAI Realtime Key", false, v -> {
+                    String k = oaKeyField.getText() == null ? "" : oaKeyField.getText().toString().trim();
+                    prefs.edit().putString(FullDuplexVoiceEngine.PREF_OPENAI_REALTIME_KEY, k).apply();
+                    Toast.makeText(this, k.isEmpty() ? "Using zero-setup SourceHub Bridge S2S" : "OpenAI Realtime S2S enabled", Toast.LENGTH_SHORT).show();
+                    openSettingsSubPage("voice");
+                }));
+
+                // --- 2. All 11 Conversational Modes ---
+                card.addView(LuxeUi.subheading(this, theme, "Conversational Modes (11)"));
+                LinearLayout modeRow = null;
+                int mIdx = 0;
+                for (Map.Entry<String, String> me : VoiceProsody.MODES.entrySet()) {
+                    if (mIdx % 3 == 0) {
+                        modeRow = new LinearLayout(this);
+                        modeRow.setOrientation(LinearLayout.HORIZONTAL);
+                        card.addView(modeRow);
+                    }
+                    final String mName = me.getKey();
+                    Button mb = LuxeUi.goldButton(this, theme, mName, mName.equalsIgnoreCase(activeMode), v -> {
+                        activeMode = mName;
+                        voiceEngine.setMode(mName);
+                        Toast.makeText(this, "Mode: " + mName, Toast.LENGTH_SHORT).show();
                         openSettingsSubPage("voice");
                     });
                     LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                     lp.setMargins(LuxeUi.dp(this, 3), LuxeUi.dp(this, 3), LuxeUi.dp(this, 3), LuxeUi.dp(this, 3));
-                    (i < 3 ? r1 : r2).addView(b, lp);
+                    modeRow.addView(mb, lp);
+                    mIdx++;
                 }
-                card.addView(r1);
-                card.addView(r2);
+                if ("Custom".equalsIgnoreCase(activeMode)) {
+                    final EditText customModeField = LuxeUi.field(this, theme, "Custom conversational persona instructions");
+                    customModeField.setText(prefs.getString(VoiceProsody.PREF_CUSTOM_MODE_PROMPT, ""));
+                    card.addView(customModeField);
+                    card.addView(LuxeUi.goldButton(this, theme, "Save Custom Mode Prompt", false, v -> {
+                        String cp = customModeField.getText() == null ? "" : customModeField.getText().toString().trim();
+                        prefs.edit().putString(VoiceProsody.PREF_CUSTOM_MODE_PROMPT, cp).apply();
+                        Toast.makeText(this, "Custom mode prompt saved", Toast.LENGTH_SHORT).show();
+                    }));
+                }
 
-                card.addView(LuxeUi.subheading(this, theme, "Kokoro Voices • Local (Termux)"));
-                card.addView(LuxeUi.body(this, theme, "Free Kokoro-82M on this tablet: kokoro-fastapi at 127.0.0.1:8880 or source_voice.py at 127.0.0.1:8096. If it isn't running, Cloud Kokoro speaks instead."));
-                addVoiceChoiceGrid(card, ExtraVoices.KOKORO_LOCAL_VOICES, ExtraVoices.ENGINE_KOKORO_LOCAL,
-                        ExtraVoices.PREF_KOKORO_LOCAL_VOICE, ExtraVoices.DEFAULT_KOKORO_VOICE);
+                // --- 3. All 11 Spoken & Reply Languages ---
+                card.addView(LuxeUi.subheading(this, theme, "Spoken & Reply Languages (11)"));
+                LinearLayout langRow = null;
+                int lIdx = 0;
+                for (Map.Entry<String, String> le : VoiceProsody.SUPPORTED_LANGUAGES.entrySet()) {
+                    if (lIdx % 3 == 0) {
+                        langRow = new LinearLayout(this);
+                        langRow.setOrientation(LinearLayout.HORIZONTAL);
+                        card.addView(langRow);
+                    }
+                    final String lTag = le.getKey();
+                    final String lName = le.getValue();
+                    Button lb = LuxeUi.goldButton(this, theme, lName, lTag.equalsIgnoreCase(activeBotConfig.languageTag), v -> {
+                        activeBotConfig = new BotVoiceSettings.BotConfig(activeBotId, activeBotConfig.displayName,
+                                activeBotConfig.voiceName, activeBotConfig.speed, lTag, activeBotConfig.neuralVoiceId);
+                        botVoiceSettings.save(activeBotConfig);
+                        voiceEngine.applyBotSettings(activeBotConfig);
+                        voiceEngine.setLanguageTag(lTag);
+                        Toast.makeText(this, "Language: " + lName, Toast.LENGTH_SHORT).show();
+                        openSettingsSubPage("voice");
+                    });
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    lp.setMargins(LuxeUi.dp(this, 3), LuxeUi.dp(this, 3), LuxeUi.dp(this, 3), LuxeUi.dp(this, 3));
+                    langRow.addView(lb, lp);
+                    lIdx++;
+                }
 
-                card.addView(LuxeUi.subheading(this, theme, "Kokoro Voices • Cloud"));
-                card.addView(LuxeUi.body(this, theme, "Kokoro-82M (hexgrad/kokoro-82m) through your SourceHub Cloudflare Bridge. No setup needed."));
-                addVoiceChoiceGrid(card, ExtraVoices.KOKORO_CLOUD_VOICES, ExtraVoices.ENGINE_KOKORO_CLOUD,
-                        ExtraVoices.PREF_KOKORO_CLOUD_VOICE, "coral");
+                // --- 4. 84+ Selectable Voice Catalog (Searchable & Category-Filtered) ---
+                card.addView(LuxeUi.subheading(this, theme, "Voice Catalog (" + VoiceCatalog.ALL_VOICES.size() + " Voices + Clones)"));
+                final EditText searchField = LuxeUi.field(this, theme, "Search voices (e.g. Eve, Gork, Kokoro, Chirp, British)...");
+                searchField.setText(voiceCatalogQuery);
+                card.addView(searchField);
+                card.addView(LuxeUi.goldButton(this, theme, "Filter Voices", false, v -> {
+                    voiceCatalogQuery = searchField.getText() == null ? "" : searchField.getText().toString().trim();
+                    openSettingsSubPage("voice");
+                }));
 
+                String[] cats = {VoiceCatalog.CAT_ALL, VoiceCatalog.CAT_STUDIO, VoiceCatalog.CAT_CHARACTER, VoiceCatalog.CAT_KOKORO, VoiceCatalog.CAT_GOOGLE};
+                LinearLayout catRow1 = new LinearLayout(this); catRow1.setOrientation(LinearLayout.HORIZONTAL);
+                LinearLayout catRow2 = new LinearLayout(this); catRow2.setOrientation(LinearLayout.HORIZONTAL);
+                for (int i = 0; i < cats.length; i++) {
+                    final String cName = cats[i];
+                    String label = VoiceCatalog.CAT_ALL.equals(cName) ? "All (" + VoiceCatalog.ALL_VOICES.size() + ")" : (cName + " (" + VoiceCatalog.countByCategory(cName) + ")");
+                    Button cb = LuxeUi.goldButton(this, theme, label, cName.equalsIgnoreCase(voiceCatalogCategory), v -> {
+                        voiceCatalogCategory = cName;
+                        openSettingsSubPage("voice");
+                    });
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    lp.setMargins(LuxeUi.dp(this, 3), LuxeUi.dp(this, 3), LuxeUi.dp(this, 3), LuxeUi.dp(this, 3));
+                    (i < 3 ? catRow1 : catRow2).addView(cb, lp);
+                }
+                card.addView(catRow1);
+                card.addView(catRow2);
+
+                List<VoiceCatalog.VoiceItem> filteredVoices = VoiceCatalog.filter(voiceCatalogCategory, voiceCatalogQuery);
+                card.addView(LuxeUi.body(this, theme, "Showing " + filteredVoices.size() + " voices • Tap any voice to select & hear live preview:"));
+                LinearLayout vRow = null;
+                for (int i = 0; i < filteredVoices.size(); i++) {
+                    if (i % 2 == 0) {
+                        vRow = new LinearLayout(this);
+                        vRow.setOrientation(LinearLayout.HORIZONTAL);
+                        card.addView(vRow);
+                    }
+                    final VoiceCatalog.VoiceItem vi = filteredVoices.get(i);
+                    boolean isSel = vi.id.equals(selItem.id) && !ExtraVoices.ENGINE_CLONED.equals(selEngine);
+                    Button vb = LuxeUi.goldButton(this, theme, vi.displayName, isSel, v -> {
+                        prefs.edit().putString(VoiceCatalog.PREF_SELECTED_CATALOG_ID, vi.id).apply();
+                        if (ExtraVoices.ENGINE_STUDIO.equals(vi.engine)) {
+                            selectVoiceEngine(ExtraVoices.ENGINE_STUDIO, null, null);
+                            activeBotConfig = new BotVoiceSettings.BotConfig(activeBotId, activeBotConfig.displayName,
+                                    vi.backendVoice, vi.speed, activeBotConfig.languageTag, activeBotConfig.neuralVoiceId);
+                            botVoiceSettings.save(activeBotConfig);
+                            voiceEngine.applyBotSettings(activeBotConfig);
+                        } else if (ExtraVoices.ENGINE_KOKORO_LOCAL.equals(vi.engine)) {
+                            selectVoiceEngine(ExtraVoices.ENGINE_KOKORO_LOCAL, ExtraVoices.PREF_KOKORO_LOCAL_VOICE, vi.backendVoice);
+                        } else if (ExtraVoices.ENGINE_KOKORO_CLOUD.equals(vi.engine)) {
+                            selectVoiceEngine(ExtraVoices.ENGINE_KOKORO_CLOUD, ExtraVoices.PREF_KOKORO_CLOUD_VOICE, vi.backendVoice);
+                        } else if (ExtraVoices.ENGINE_GOOGLE.equals(vi.engine)) {
+                            selectVoiceEngine(ExtraVoices.ENGINE_GOOGLE, ExtraVoices.PREF_GOOGLE_VOICE, vi.backendVoice);
+                        }
+                        previewSelectedVoice("Hi Kate, this is " + vi.displayName + " speaking live.");
+                        openSettingsSubPage("voice");
+                    });
+                    LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                    lp.setMargins(LuxeUi.dp(this, 3), LuxeUi.dp(this, 3), LuxeUi.dp(this, 3), LuxeUi.dp(this, 3));
+                    vRow.addView(vb, lp);
+                }
+
+                // --- 5. Real 2-Minute Neural Voice Cloning ---
+                card.addView(LuxeUi.subheading(this, theme, "Clone Voice (2-Min Neural Sample)"));
+                card.addView(LuxeUi.body(this, theme, "Record up to 2 minutes (120s) of speech. Clones via ElevenLabs Instant Cloning (if key saved) or Local Termux XTTS/F5-TTS at 127.0.0.1:8097."));
+                final EditText cloneNameField = LuxeUi.field(this, theme, "Cloned voice name (e.g. Kate Sovereign)");
+                final TextView cloneStatusView = LuxeUi.body(this, theme, lastCloneSampleWav != null && lastCloneSampleWav.exists()
+                        ? "Sample ready: " + lastCloneSampleSec + "s (" + lastCloneSampleWav.getName() + ")"
+                        : "Tap Record Sample to capture up to 120 seconds.");
+                card.addView(cloneNameField);
+                card.addView(cloneStatusView);
+                Button recBtn = LuxeUi.goldButton(this, theme, voiceCloningEngine.isRecording() ? "Stop Recording" : "Record Sample (Up to 2 Min)", true, v -> {
+                    if (voiceCloningEngine.isRecording()) {
+                        voiceCloningEngine.stopRecording();
+                        return;
+                    }
+                    if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
+                        requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_RECORD_AUDIO);
+                        return;
+                    }
+                    String nm = cloneNameField.getText() == null ? "sample" : cloneNameField.getText().toString().trim();
+                    File outWav = voiceCloningEngine.createNewSampleFile(nm);
+                    lastCloneSampleWav = outWav;
+                    voiceCloningEngine.startRecording(outWav, new VoiceCloningEngine.RecordListener() {
+                        @Override public void onTick(int elapsedSeconds, int maxSeconds) {
+                            lastCloneSampleSec = elapsedSeconds;
+                            runOnUiThread(() -> cloneStatusView.setText("Recording sample: " + elapsedSeconds + "s / " + maxSeconds + "s..."));
+                        }
+                        @Override public void onFinished(File wavFile, int durationSeconds, String error) {
+                            lastCloneSampleSec = durationSeconds;
+                            runOnUiThread(() -> {
+                                cloneStatusView.setText(error == null
+                                        ? "Captured " + durationSeconds + "s WAV sample. Tap Clone & Preview below."
+                                        : "Recording error: " + error);
+                                openSettingsSubPage("voice");
+                            });
+                        }
+                    });
+                    cloneStatusView.setText("Recording sample: 0s / 120s...");
+                });
+                Button cloneRunBtn = LuxeUi.goldButton(this, theme, "Clone & Preview", false, v -> bg.submit(() -> {
+                    String nm = cloneNameField.getText() == null ? "Kate Clone" : cloneNameField.getText().toString().trim();
+                    String elKey = prefs.getString(VoiceCloningEngine.PREF_ELEVENLABS_KEY, "");
+                    runOnUiThread(() -> cloneStatusView.setText("Cloning voice '" + nm + "'..."));
+                    try {
+                        VoiceCloningEngine.ClonedVoice cv = voiceCloningEngine.cloneFromSample(nm, lastCloneSampleWav, lastCloneSampleSec, elKey);
+                        prefs.edit().putString(VoiceCloningEngine.PREF_ACTIVE_CLONE_ID, cv.id).apply();
+                        selectVoiceEngine(ExtraVoices.ENGINE_CLONED, null, null);
+                        runOnUiThread(() -> {
+                            cloneStatusView.setText("Cloned '" + cv.name + "' via " + cv.backend + " (" + cv.durationSec + "s).");
+                            previewSelectedVoice("Hi Kate, your cloned voice " + cv.name + " is live.");
+                            openSettingsSubPage("voice");
+                        });
+                    } catch (Exception ex) {
+                        runOnUiThread(() -> cloneStatusView.setText("Clone note: " + ex.getMessage()));
+                    }
+                }));
+                card.addView(LuxeUi.buttonRow(this, recBtn, cloneRunBtn));
+
+                final EditText elKeyField = LuxeUi.field(this, theme, "ElevenLabs API key (optional for cloud instant cloning)");
+                elKeyField.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
+                card.addView(elKeyField);
+                card.addView(LuxeUi.goldButton(this, theme, "Save ElevenLabs Key", false, v -> {
+                    String k = elKeyField.getText() == null ? "" : elKeyField.getText().toString().trim();
+                    prefs.edit().putString(VoiceCloningEngine.PREF_ELEVENLABS_KEY, k).apply();
+                    Toast.makeText(this, k.isEmpty() ? "ElevenLabs key cleared" : "ElevenLabs key saved", Toast.LENGTH_SHORT).show();
+                }));
+
+                List<VoiceCloningEngine.ClonedVoice> savedClones = voiceCloningEngine.listClones();
+                if (!savedClones.isEmpty()) {
+                    card.addView(LuxeUi.subheading(this, theme, "Saved Cloned Voices (" + savedClones.size() + ")"));
+                    String activeCloneId = prefs.getString(VoiceCloningEngine.PREF_ACTIVE_CLONE_ID, "");
+                    for (final VoiceCloningEngine.ClonedVoice cv : savedClones) {
+                        boolean isActiveClone = ExtraVoices.ENGINE_CLONED.equals(selEngine) && cv.id.equals(activeCloneId);
+                        Button useClone = LuxeUi.goldButton(this, theme, cv.name + " (" + cv.backend + ")", isActiveClone, v -> {
+                            prefs.edit().putString(VoiceCloningEngine.PREF_ACTIVE_CLONE_ID, cv.id).apply();
+                            selectVoiceEngine(ExtraVoices.ENGINE_CLONED, null, null);
+                            previewSelectedVoice("Hi Kate, speaking with your cloned voice " + cv.name + ".");
+                            openSettingsSubPage("voice");
+                        });
+                        Button delClone = LuxeUi.goldButton(this, theme, "Delete", false, v -> {
+                            voiceCloningEngine.deleteClone(cv.id);
+                            openSettingsSubPage("voice");
+                        });
+                        card.addView(LuxeUi.buttonRow(this, useClone, delClone));
+                    }
+                }
+
+                // --- 6. Google Cloud TTS Key (Optional) ---
+                card.addView(LuxeUi.subheading(this, theme, "Studio Cloud Voices"));
+                card.addView(LuxeUi.body(this, theme, "Kokoro Voices • Local (Termux) at 127.0.0.1:8880 / 8096 with automatic fallback to Kokoro Voices • Cloud (hexgrad/kokoro-82m)."));
                 card.addView(LuxeUi.subheading(this, theme, "Google Cloud Voices"));
                 String gKey = googleTtsKey();
                 card.addView(LuxeUi.body(this, theme, gKey.isEmpty()
-                        ? "Studio, Neural2 and Chirp 3 HD voices. Add a Google Cloud TTS key below (or save a Gemini key); until then Studio Cloud Voice speaks."
-                        : "Studio, Neural2 and Chirp 3 HD voices • Google key ready. Tap a voice to hear it."));
-                addVoiceChoiceGrid(card, ExtraVoices.GOOGLE_VOICES, ExtraVoices.ENGINE_GOOGLE,
-                        ExtraVoices.PREF_GOOGLE_VOICE, ExtraVoices.DEFAULT_GOOGLE_VOICE);
+                        ? "Add a Google Cloud TTS key (or Gemini key) for Studio/Neural2/Chirp 3 HD voices; otherwise Studio Cloud Voice speaks."
+                        : "Google Cloud TTS key ready for all 30 Google voices."));
                 final EditText gKeyField = LuxeUi.field(this, theme, "Google Cloud TTS API key (optional)");
                 gKeyField.setInputType(android.text.InputType.TYPE_CLASS_TEXT | android.text.InputType.TYPE_TEXT_VARIATION_PASSWORD);
                 card.addView(gKeyField);
@@ -2717,12 +3048,7 @@ public class NativeActivity extends Activity {
                     openSettingsSubPage("voice");
                 }));
 
-                card.addView(LuxeUi.goldButton(this, theme, "Use Studio Cloud Voice (" + activeBotConfig.voiceName + ")", false, v -> {
-                    selectVoiceEngine(ExtraVoices.ENGINE_STUDIO, null, null);
-                    previewSelectedVoice("Hi Kate, this is " + activeBotConfig.voiceName + ", your Studio Cloud Voice.");
-                    openSettingsSubPage("voice");
-                }));
-                Button advBtn = LuxeUi.goldButton(this, theme, "Open Speed, Language & Neural Packs", false, v -> showPerBotSettingsDialog());
+                Button advBtn = LuxeUi.goldButton(this, theme, "Open Speed & Offline Neural Packs", false, v -> showPerBotSettingsDialog());
                 card.addView(advBtn);
                 break;
             }
@@ -2818,7 +3144,7 @@ public class NativeActivity extends Activity {
             default: {
                 card.addView(LuxeUi.backHeader(this, theme, "About & Release Installer", v -> openSettingsSubPage("")));
                 TextView relTv = LuxeUi.body(this, theme,
-                        "SourceHub v2.1.5 (versionCode 26)\n"
+                        "SourceHub v2.2.0 (versionCode 27)\n"
                         + "Samsung Galaxy Tab S11 • arm64-v8a • Unified Signing Key\n"
                         + "Tap below to download and install the latest signed APK directly.");
                 card.addView(relTv);

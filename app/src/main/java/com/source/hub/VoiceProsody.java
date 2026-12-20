@@ -137,6 +137,25 @@ public final class VoiceProsody {
         return Locale.US;
     }
 
+    public static final String PREF_CUSTOM_MODE_PROMPT = "voice_custom_mode_prompt";
+
+    /**
+     * Builds a concise mode & language directive injected into both Live Call and regular chat system prompts.
+     */
+    public static String buildModeAndLanguageDirective(String mode, String customInstructions, String languageTag) {
+        String m = (mode == null || mode.trim().isEmpty()) ? "Assistant" : mode.trim();
+        String desc = MODES.get(m);
+        if (desc == null) desc = MODES.get("Assistant");
+        String langName = languageNameForTag(languageTag);
+        StringBuilder sb = new StringBuilder();
+        sb.append("Active Conversational Mode: ").append(m).append(" — ").append(desc);
+        if ("Custom".equalsIgnoreCase(m) && customInstructions != null && !customInstructions.trim().isEmpty()) {
+            sb.append(" Custom persona instructions: ").append(customInstructions.trim());
+        }
+        sb.append(" Reply naturally in ").append(langName).append(" (").append(languageTag == null || languageTag.trim().isEmpty() ? "en-US" : languageTag.trim()).append(") unless the user switches languages mid-conversation.");
+        return sb.toString();
+    }
+
     private static float clamp(float v, float lo, float hi) {
         return Math.max(lo, Math.min(hi, v));
     }

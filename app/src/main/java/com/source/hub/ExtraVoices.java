@@ -33,6 +33,7 @@ public final class ExtraVoices {
     public static final String ENGINE_KOKORO_LOCAL = "kokoro_local";
     public static final String ENGINE_KOKORO_CLOUD = "kokoro_cloud";
     public static final String ENGINE_GOOGLE = "google_cloud";
+    public static final String ENGINE_CLONED = "cloned";
 
     public static final String PREF_ENGINE = "voice_output_engine";
     public static final String PREF_KOKORO_LOCAL_VOICE = "kokoro_local_voice";
@@ -58,7 +59,7 @@ public final class ExtraVoices {
     public static String normalizeEngine(String engine) {
         if (engine == null) return ENGINE_STUDIO;
         String e = engine.trim().toLowerCase(Locale.US);
-        if (ENGINE_KOKORO_LOCAL.equals(e) || ENGINE_KOKORO_CLOUD.equals(e) || ENGINE_GOOGLE.equals(e)) return e;
+        if (ENGINE_KOKORO_LOCAL.equals(e) || ENGINE_KOKORO_CLOUD.equals(e) || ENGINE_GOOGLE.equals(e) || ENGINE_CLONED.equals(e)) return e;
         return ENGINE_STUDIO;
     }
 
@@ -71,6 +72,7 @@ public final class ExtraVoices {
             case ENGINE_KOKORO_LOCAL: return "Kokoro (Local Termux)";
             case ENGINE_KOKORO_CLOUD: return "Kokoro (Cloud)";
             case ENGINE_GOOGLE: return "Google Cloud";
+            case ENGINE_CLONED: return "Cloned Voice";
             default: return "Studio Cloud Voice";
         }
     }

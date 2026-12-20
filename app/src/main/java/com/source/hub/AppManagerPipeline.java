@@ -6,6 +6,11 @@ import android.net.Uri;
 
 import org.json.JSONObject;
 
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+
 import java.io.File;
 import java.io.FileOutputStream;
 import java.io.InputStream;
@@ -194,6 +199,73 @@ public final class AppManagerPipeline {
         } catch (Exception e) {
             return false;
         }
+    }
+
+    /**
+     * Dynamically discovers ALL repositories in Kate's GitHub account (toniruffin27-wq) —
+     * merging the 4 core ecosystem apps with Source Music and EVERY other repo she owns or creates.
+     */
+    public static List<AppTarget> discoverAllAccountTargets(String githubToken) {
+        GitHubCodingClient gh = new GitHubCodingClient(githubToken == null ? "" : githubToken);
+        return mergeTargetsWithAccountRepos(gh.listAllRepositories());
+    }
+
+    /** Pure helper for merging core TARGETS with dynamically fetched GitHub repos (zero duplicates). */
+    public static List<AppTarget> mergeTargetsWithAccountRepos(List<GitHubCodingClient.RepoInfo> accountRepos) {
+        Map<String, AppTarget> byRepoLower = new LinkedHashMap<>();
+        for (AppTarget t : TARGETS) {
+            byRepoLower.put(t.repo.toLowerCase(), t);
+        }
+        if (accountRepos != null) {
+            for (GitHubCodingClient.RepoInfo ri : accountRepos) {
+                if (ri == null || ri.fullName == null || ri.fullName.isEmpty()) continue;
+                String key = ri.fullName.toLowerCase();
+                if (!byRepoLower.containsKey(key)) {
+                    String niceName = prettifyRepoName(ri.name);
+                    String wf = key.endsWith("/source-hub") ? "blank.yml" : "build.yml";
+                    byRepoLower.put(key, new AppTarget(niceName, "", ri.fullName, wf));
+                }
+            }
+        }
+        return new ArrayList<>(byRepoLower.values());
+    }
+
+    public static String prettifyRepoName(String slug) {
+        if (slug == null || slug.trim().isEmpty()) return "GitHub Repo";
+        String[] parts = slug.trim().replace('_', '-').split("-");
+        StringBuilder sb = new StringBuilder();
+        for (String p : parts) {
+            if (p.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(Character.toUpperCase(p.charAt(0))).append(p.substring(1));
+        }
+        return sb.length() == 0 ? slug : sb.toString();
+    }
+
+    /** Finds a matching AppTarget across ALL repositories in Kate's GitHub account, not just the core 4. */
+    public static AppTarget findTargetDynamic(String query, String githubToken) {
+        String q = query == null ? "" : query.trim().toLowerCase();
+        if (!q.isEmpty()) {
+            List<AppTarget> all = discoverAllAccountTargets(githubToken);
+            for (AppTarget t : all) {
+                String cleanDisp = t.displayName.toLowerCase().replace(" ", "");
+                String slug = t.repo.contains("/") ? t.repo.substring(t.repo.indexOf('/') + 1).toLowerCase() : t.repo.toLowerCase();
+                if (q.contains(t.repo.toLowerCase()) || q.contains(slug) || q.contains(cleanDisp)) {
+                    return t;
+                }
+            }
+        }
+        return findByNameOrRepo(query);
+    }
+
+    /** Edits/fixes/upgrades any file in any repository via AI, commits to main, and triggers CI build. */
+    public static String editAndUpgradeRepoFile(Context ctx, AppTarget target, String filePath, String instruction, String githubToken) {
+        if (target == null) return "No target repository selected.";
+        GitHubCodingClient gh = new GitHubCodingClient(githubToken == null ? "" : githubToken);
+        String editRes = gh.aiEditAndCommitFile(target.repo, filePath, instruction, "main");
+        String wf = gh.detectWorkflowFile(target.repo);
+        boolean dispatched = gh.dispatchWorkflow(target.repo, wf, "main", null);
+        return editRes + "\nCI Workflow (" + wf + "): " + (dispatched ? "Build triggered on GitHub Actions." : "Push to main triggers automatic CI.");
     }
 
     public static AppScaffolder.ScaffoldResult createAndBuildNewApp(

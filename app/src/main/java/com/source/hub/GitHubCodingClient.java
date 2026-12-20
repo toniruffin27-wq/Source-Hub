@@ -4,6 +4,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.BufferedReader;
+import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.io.InputStreamReader;
 import java.io.OutputStream;
@@ -112,16 +113,181 @@ public final class GitHubCodingClient {
         }
     }
 
+    public static final class RepoInfo {
+        public final String fullName;
+        public final String name;
+        public final String defaultBranch;
+        public final boolean isPrivate;
+        public final String description;
+        public final String htmlUrl;
+        public final String updatedAt;
+
+        public RepoInfo(String fullName, String name, String defaultBranch, boolean isPrivate,
+                        String description, String htmlUrl, String updatedAt) {
+            this.fullName = fullName == null ? "" : fullName;
+            this.name = name == null ? "" : name;
+            this.defaultBranch = (defaultBranch == null || defaultBranch.isEmpty()) ? "main" : defaultBranch;
+            this.isPrivate = isPrivate;
+            this.description = description == null ? "" : description;
+            this.htmlUrl = htmlUrl == null ? "" : htmlUrl;
+            this.updatedAt = updatedAt == null ? "" : updatedAt;
+        }
+    }
+
+    /** Dynamically lists ALL repositories in the authenticated GitHub account (up to 100, sorted by recent activity). */
+    public List<RepoInfo> listAllRepositories() {
+        List<RepoInfo> out = new ArrayList<>();
+        String body = request("GET", API + "/user/repos?per_page=100&sort=updated&affiliation=owner,collaborator", null);
+        parseRepoArray(body, out);
+        if (out.isEmpty()) {
+            String fallback = request("GET", API + "/users/toniruffin27-wq/repos?per_page=100&sort=updated", null);
+            parseRepoArray(fallback, out);
+        }
+        return out;
+    }
+
+    public static void parseRepoArray(String jsonArrayBody, List<RepoInfo> out) {
+        if (jsonArrayBody == null || jsonArrayBody.trim().isEmpty()) return;
+        try {
+            JSONArray arr = new JSONArray(jsonArrayBody);
+            for (int i = 0; i < arr.length(); i++) {
+                JSONObject r = arr.optJSONObject(i);
+                if (r == null) continue;
+                String fn = r.optString("full_name", "");
+                if (fn.isEmpty()) continue;
+                out.add(new RepoInfo(
+                        fn,
+                        r.optString("name", fn.contains("/") ? fn.substring(fn.indexOf('/') + 1) : fn),
+                        r.optString("default_branch", "main"),
+                        r.optBoolean("private", false),
+                        r.optString("description", ""),
+                        r.optString("html_url", "https://github.com/" + fn),
+                        r.optString("updated_at", "")
+                ));
+            }
+        } catch (Exception ignored) {}
+    }
+
     public List<String> listRepos() {
         List<String> out = new ArrayList<>();
-        String body = request("GET", API + "/user/repos?per_page=30&sort=updated", null);
+        for (RepoInfo ri : listAllRepositories()) {
+            if (!ri.fullName.isEmpty()) out.add(ri.fullName);
+        }
+        return out;
+    }
+
+    /** Lists files/directories at a given path inside any repository. */
+    public List<String> listFiles(String repo, String path, String branch) {
+        List<String> out = new ArrayList<>();
+        String cleanPath = path == null ? "" : path.trim();
+        while (cleanPath.startsWith("/")) cleanPath = cleanPath.substring(1);
+        String url = API + "/repos/" + repo + "/contents" + (cleanPath.isEmpty() ? "" : "/" + cleanPath)
+                + (branch != null && !branch.isEmpty() ? "?ref=" + branch : "");
+        String body = request("GET", url, null);
         try {
             JSONArray arr = new JSONArray(body);
             for (int i = 0; i < arr.length(); i++) {
-                out.add(arr.getJSONObject(i).optString("full_name", ""));
+                JSONObject o = arr.optJSONObject(i);
+                if (o != null) {
+                    String p = o.optString("path", "");
+                    String type = o.optString("type", "file");
+                    if (!p.isEmpty()) out.add("dir".equals(type) ? p + "/" : p);
+                }
             }
         } catch (Exception ignored) {}
         return out;
+    }
+
+    /** Auto-detects the primary GitHub Actions build workflow file for any repository. */
+    public String detectWorkflowFile(String repo) {
+        if (repo != null && repo.toLowerCase().endsWith("/source-hub")) return "blank.yml";
+        List<String> wfs = listFiles(repo, ".github/workflows", "");
+        for (String wf : wfs) {
+            String low = wf.toLowerCase();
+            if (low.endsWith("/build.yml") || low.equals("build.yml")) return "build.yml";
+            if (low.endsWith("/blank.yml") || low.equals("blank.yml")) return "blank.yml";
+        }
+        for (String wf : wfs) {
+            if (wf.endsWith(".yml") || wf.endsWith(".yaml")) {
+                int slash = wf.lastIndexOf('/');
+                return slash >= 0 ? wf.substring(slash + 1) : wf;
+            }
+        }
+        return "build.yml";
+    }
+
+    /**
+     * AI-powered file editor: fetches current file from GitHub, asks SourceHub Cloud Bridge AI
+     * to apply the requested edit/fix/upgrade, and commits the updated file directly to the repo.
+     */
+    public String aiEditAndCommitFile(String repo, String filePath, String instruction, String branch) {
+        if (repo == null || repo.trim().isEmpty()) return "Missing repository name.";
+        if (filePath == null || filePath.trim().isEmpty()) return "Missing file path.";
+        if (instruction == null || instruction.trim().isEmpty()) return "Missing edit/fix instruction.";
+        String targetBranch = (branch == null || branch.trim().isEmpty()) ? "main" : branch.trim();
+        String existing = getFileContent(repo.trim(), filePath.trim());
+        try {
+            String prompt = "You are SourceHub's autonomous code editor. Return ONLY the complete updated file content with NO markdown code fences or extra commentary.\n"
+                    + "Repository: " + repo + "\n"
+                    + "File: " + filePath + "\n"
+                    + "Instruction: " + instruction + "\n\n"
+                    + (existing.isEmpty() ? "(New file — create complete clean content)" : ("Current file content:\n" + existing));
+            JSONObject payload = new JSONObject()
+                    .put("model", LiveReasoningEngine.DEFAULT_FRONTIER_MODEL)
+                    .put("max_tokens", 4096)
+                    .put("messages", new JSONArray()
+                            .put(new JSONObject().put("role", "system").put("content", "Output ONLY raw valid file contents. Never wrap in markdown fences."))
+                            .put(new JSONObject().put("role", "user").put("content", prompt)));
+            HttpURLConnection conn = (HttpURLConnection) new URL(CloudServices.DEFAULT_CLOUDFLARE_BRIDGE_URL + "/ai/chat").openConnection();
+            conn.setRequestMethod("POST");
+            conn.setConnectTimeout(15000);
+            conn.setReadTimeout(60000);
+            conn.setDoOutput(true);
+            conn.setRequestProperty("Content-Type", "application/json");
+            conn.setRequestProperty("X-SourceHub-Client", CloudServices.DEFAULT_BRIDGE_CLIENT_SECRET);
+            try (OutputStream os = conn.getOutputStream()) {
+                os.write(payload.toString().getBytes(StandardCharsets.UTF_8));
+            }
+            int code = conn.getResponseCode();
+            InputStream is = code >= 400 ? conn.getErrorStream() : conn.getInputStream();
+            ByteArrayOutputStream baos = new ByteArrayOutputStream();
+            if (is != null) {
+                byte[] buf = new byte[4096];
+                int n;
+                while ((n = is.read(buf)) != -1) baos.write(buf, 0, n);
+            }
+            conn.disconnect();
+            String resp = baos.toString("UTF-8");
+            if (code < 200 || code >= 300) return "AI edit failed (HTTP " + code + ").";
+            JSONObject jo = new JSONObject(resp);
+            String updated = jo.optString("reply", "");
+            if (updated.isEmpty()) {
+                JSONArray choices = jo.optJSONArray("choices");
+                if (choices != null && choices.length() > 0) {
+                    updated = choices.getJSONObject(0).optJSONObject("message").optString("content", "");
+                }
+            }
+            updated = stripCodeFences(updated);
+            if (updated.isEmpty()) return "AI returned empty file content; aborted commit.";
+            String commitMsg = "SourceHub AI edit: " + (instruction.length() > 60 ? instruction.substring(0, 60) : instruction);
+            boolean ok = putFileContent(repo.trim(), filePath.trim(), updated, commitMsg, targetBranch);
+            return ok
+                    ? "Committed updated " + filePath + " to " + repo + " (" + targetBranch + ")."
+                    : "Failed to commit " + filePath + " to " + repo + ".";
+        } catch (Exception e) {
+            return "AI edit error: " + e.getMessage();
+        }
+    }
+
+    public static String stripCodeFences(String s) {
+        if (s == null) return "";
+        String t = s.trim();
+        if (t.startsWith("```")) {
+            int nl = t.indexOf('\n');
+            if (nl > 0) t = t.substring(nl + 1);
+            if (t.endsWith("```")) t = t.substring(0, t.length() - 3);
+        }
+        return t.trim();
     }
 
     public String getFileContent(String repo, String path) {
