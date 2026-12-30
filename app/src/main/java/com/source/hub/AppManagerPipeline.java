@@ -258,14 +258,17 @@ public final class AppManagerPipeline {
         return findByNameOrRepo(query);
     }
 
-    /** Edits/fixes/upgrades any file in any repository via AI, commits to main, and triggers CI build. */
+    /** Edits/fixes/upgrades any file via AI on a work branch, opens a PR, and triggers CI there. */
     public static String editAndUpgradeRepoFile(Context ctx, AppTarget target, String filePath, String instruction, String githubToken) {
         if (target == null) return "No target repository selected.";
         GitHubCodingClient gh = new GitHubCodingClient(githubToken == null ? "" : githubToken);
-        String editRes = gh.aiEditAndCommitFile(target.repo, filePath, instruction, "main");
+        String workBranch = "overhaul/" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        String editRes = gh.aiEditAndCommitFile(target.repo, filePath, instruction, workBranch);
         String wf = gh.detectWorkflowFile(target.repo);
-        boolean dispatched = gh.dispatchWorkflow(target.repo, wf, "main", null);
-        return editRes + "\nCI Workflow (" + wf + "): " + (dispatched ? "Build triggered on GitHub Actions." : "Push to main triggers automatic CI.");
+        boolean dispatched = gh.dispatchWorkflowOnBranch(target.repo, wf, workBranch, null);
+        return editRes + "\nWork branch: " + workBranch + "\nCI Workflow (" + wf + "): "
+                + (dispatched ? "Build triggered on the work branch."
+                : "Could not dispatch CI on the work branch (check PAT workflow scope). Nothing was pushed to main.");
     }
 
     public static AppScaffolder.ScaffoldResult createAndBuildNewApp(

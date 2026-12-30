@@ -77,6 +77,7 @@ public class NativeActivity extends Activity {
 
     private static final int REQ_RECORD_AUDIO = 101;
     private static final int REQ_PICK_ATTACHMENT = 202;
+    private static final int REQ_NOTIFICATIONS = 303;
 
     private static final String[] PAGE_TITLES = {
             "Chat & Live Call",
@@ -91,7 +92,8 @@ public class NativeActivity extends Activity {
             "Calls, Mail & X",
             "Cart & Travel",
             "Memory & Vault",
-            "Settings & 3-Checks"
+            "Settings & 3-Checks",
+            "Issue & Health"
     };
 
     private static final String[][] BOTS = {
@@ -115,6 +117,7 @@ public class NativeActivity extends Activity {
 
     // Core engines
     private final ExecutorService bg = Executors.newCachedThreadPool();
+    private android.os.Handler issuePollHandler;
     private VoiceEngine voiceEngine;
     private FullDuplexVoiceEngine fullDuplexEngine;
     private VoiceCloningEngine voiceCloningEngine;
@@ -183,6 +186,8 @@ public class NativeActivity extends Activity {
     private final List<LiveReasoningEngine.ChatAttachment> pendingAttachments = new ArrayList<>();
     private String pendingConsequentialRequest = "";
     private boolean pendingConsequentialFromVoice = false;
+    private JSONObject pendingBuildPacket = null;
+    private JSONObject pendingIdeaBrief = null;
     private TextView activeStreamingBubble;
     private StringBuilder activeStreamingText = new StringBuilder();
 
@@ -343,6 +348,7 @@ public class NativeActivity extends Activity {
         requestWindowFeature(Window.FEATURE_NO_TITLE);
         applySystemBars();
         buildRootShell();
+        maybeRequestNotificationPermission();
         handleIncomingHandoff(getIntent());
     }
 
@@ -354,6 +360,7 @@ public class NativeActivity extends Activity {
             renderChatTranscriptFromStore();
             syncCallBarControls();
         }
+        if (currentPage == 13) pollIssueQueueAsync(true);
         bg.submit(() -> {
             List<CloudServices.AlwaysOnCloudJob> done = cloudServices.syncCompletedCloudJobs(getGitHubToken());
             if (!done.isEmpty()) {
@@ -374,11 +381,117 @@ public class NativeActivity extends Activity {
 
     private void handleIncomingHandoff(Intent intent) {
         if (intent == null) return;
+        String packetJson = intent.getStringExtra(EcosystemEvents.EXTRA_BUILD_PACKET);
+        if (packetJson != null && !packetJson.trim().isEmpty()) {
+            try {
+                JSONObject packet = new JSONObject(packetJson);
+                EcosystemProtocol.Validation check = EcosystemProtocol.validateBuildPacket(packet);
+                if (check.ok()) {
+                    pendingBuildPacket = packet;
+                    if (PinSession.isUnlocked()) showPendingEcosystemHandoff();
+                    else EcoNotify.notifyStatus(this, EcoNotify.ID_STATUS + 2, "Build packet waiting",
+                            "Unlock Source Hub to review the approved plan from Source Bots.");
+                } else {
+                    reportInvalidHandoff("BUILD_PACKET_INVALID", check.summary());
+                }
+            } catch (Exception e) {
+                reportInvalidHandoff("BUILD_PACKET_INVALID", "BuildPacket was not valid JSON.");
+            }
+            return;
+        }
+        String briefJson = intent.getStringExtra(EcosystemEvents.EXTRA_IDEA_BRIEF);
+        if (briefJson != null && !briefJson.trim().isEmpty()) {
+            try {
+                JSONObject brief = new JSONObject(briefJson);
+                EcosystemProtocol.Validation check = EcosystemProtocol.validateIdeaBrief(brief);
+                if (check.ok()) {
+                    pendingIdeaBrief = brief;
+                    if (PinSession.isUnlocked()) showPendingEcosystemHandoff();
+                    else EcoNotify.notifyStatus(this, EcoNotify.ID_STATUS + 3, "Idea brief waiting",
+                            "Unlock Source Hub to review the brief from Great Source AI.");
+                } else {
+                    reportInvalidHandoff("IDEA_BRIEF_INVALID", check.summary());
+                }
+            } catch (Exception e) {
+                reportInvalidHandoff("IDEA_BRIEF_INVALID", "IdeaBrief was not valid JSON.");
+            }
+            return;
+        }
         String prompt = intent.getStringExtra(EcosystemEvents.EXTRA_HANDOFF);
         if (prompt != null && !prompt.trim().isEmpty()) {
             showPage(0);
             handlePrompt(prompt.trim(), false);
         }
+    }
+
+    private void reportInvalidHandoff(String code, String reason) {
+        try {
+            JSONObject ctx = new JSONObject().put("screen", "handoff").put("operation", "ingest");
+            EcoIssueReporter.report(this, EcosystemProtocol.APP_SOURCE_HUB, BuildConfig.VERSION_NAME,
+                    "warning", "sync", code, "Rejected an invalid ecosystem handoff: " + reason, ctx, "", 0L);
+        } catch (Exception ignored) {}
+    }
+
+    /** Shows a validated handoff after the cold-start PIN is entered. Nothing runs until the operator acts. */
+    private void showPendingEcosystemHandoff() {
+        if (!PinSession.isUnlocked()) return;
+        if (pendingBuildPacket != null) {
+            final JSONObject packet = pendingBuildPacket;
+            pendingBuildPacket = null;
+            final String summary = buildPacketSummary(packet);
+            new AlertDialog.Builder(this)
+                    .setTitle(packet.optBoolean("approved_by_operator", false)
+                            ? "Approved build packet from Source Bots" : "Build packet needs review")
+                    .setMessage(summary)
+                    .setPositiveButton("Review in chat", (d, w) -> {
+                        try {
+                            transcriptStore.append(activeThreadId, false, activeBotConfig.displayName,
+                                    summary, "", Collections.emptyList(), "ecosystem-build-packet");
+                        } catch (Exception ignored) {}
+                        showPage(0);
+                    })
+                    .setNegativeButton("Dismiss", null)
+                    .show();
+        }
+        if (pendingIdeaBrief != null) {
+            final JSONObject brief = pendingIdeaBrief;
+            pendingIdeaBrief = null;
+            final String summary = "Idea brief from " + brief.optString("source_app", "an app") + ":\n"
+                    + brief.optString("title", "Idea") + "\n\n" + brief.optString("goal", "");
+            new AlertDialog.Builder(this)
+                    .setTitle("Idea brief received")
+                    .setMessage(summary)
+                    .setPositiveButton("Review in chat", (d, w) -> {
+                        try {
+                            transcriptStore.append(activeThreadId, false, activeBotConfig.displayName,
+                                    summary, "", Collections.emptyList(), "ecosystem-idea-brief");
+                        } catch (Exception ignored) {}
+                        showPage(0);
+                    })
+                    .setNegativeButton("Dismiss", null)
+                    .show();
+        }
+    }
+
+    private static String buildPacketSummary(JSONObject packet) {
+        StringBuilder sb = new StringBuilder();
+        sb.append(packet.optString("title", "Build packet"))
+                .append("\nTarget: ").append(packet.optString("target_repo", ""))
+                .append("\nBranch: ").append(packet.optString("work_branch", ""))
+                .append(" -> ").append(packet.optString("base_branch", "main"))
+                .append("\nWorkflow: ").append(packet.optString("workflow", ""))
+                .append("\nOperator approved: ").append(packet.optBoolean("approved_by_operator", false) ? "yes" : "not yet")
+                .append("\n\nFiles:");
+        JSONArray files = packet.optJSONArray("files");
+        if (files != null) {
+            for (int i = 0; i < files.length(); i++) {
+                JSONObject f = files.optJSONObject(i);
+                if (f != null) sb.append("\n\u2022 ").append(f.optString("change", "update")).append(" ")
+                        .append(f.optString("path", "")).append(" \u2014 ").append(f.optString("summary", ""));
+            }
+        }
+        sb.append("\n\nNo files were committed and main was not touched. Review the plan in chat before any build action.");
+        return sb.toString();
     }
 
     private void applySystemBars() {
@@ -718,7 +831,7 @@ public class NativeActivity extends Activity {
         drawerPanel.addView(botScroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Bottom Account Bar: User avatar + katethegreatfirereign@gmail.com + Quick Tools pill
+        // Bottom Account Bar: local display name and handle from settings (no email default)
         LinearLayout bottomRow = new LinearLayout(this);
         bottomRow.setOrientation(LinearLayout.HORIZONTAL);
         bottomRow.setGravity(Gravity.CENTER_VERTICAL);
@@ -729,16 +842,18 @@ public class NativeActivity extends Activity {
         userAv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13f);
         bottomRow.addView(userAv);
 
-        TextView emailTv = new TextView(this);
-        emailTv.setText("katethegreatfirereign@gmail.com");
-        emailTv.setTextColor(theme.textSecondary);
-        emailTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-        emailTv.setSingleLine(true);
-        emailTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        TextView accountTv = new TextView(this);
+        String displayName = prefs.getString("display_name", getString(R.string.default_display_name));
+        String handle = prefs.getString("handle", getString(R.string.default_handle));
+        accountTv.setText(displayName + " • @" + handle);
+        accountTv.setTextColor(theme.textSecondary);
+        accountTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+        accountTv.setSingleLine(true);
+        accountTv.setEllipsize(android.text.TextUtils.TruncateAt.END);
         LinearLayout.LayoutParams emLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         emLp.leftMargin = LuxeUi.dp(this, 8);
         emLp.rightMargin = LuxeUi.dp(this, 6);
-        bottomRow.addView(emailTv, emLp);
+        bottomRow.addView(accountTv, emLp);
 
         Button toolsPill = LuxeUi.goldButton(this, theme, "Tools", false, v -> showQuickToolsDialog());
         toolsPill.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
@@ -978,8 +1093,9 @@ public class NativeActivity extends Activity {
             java.util.concurrent.Executors.newSingleThreadExecutor();
     private final java.util.concurrent.atomic.AtomicInteger altVoiceGen = new java.util.concurrent.atomic.AtomicInteger();
     private static final class AltClip {
-        final byte[] bytes; final boolean synthesized;
-        AltClip(byte[] b, boolean s) { bytes = b; synthesized = s; }
+        final byte[] bytes; final boolean synthesized; final String note;
+        AltClip(byte[] b, boolean s) { this(b, s, null); }
+        AltClip(byte[] b, boolean s, String n) { bytes = b; synthesized = s; note = n; }
     }
 
     private String selectedVoiceEngine() {
@@ -1025,6 +1141,15 @@ public class NativeActivity extends Activity {
                     try { Thread.sleep(Math.min(12000, 350L * Math.max(1, text.split("\\s+").length))); } catch (InterruptedException ignored) {}
                     done.countDown();
                 }
+            } else if (clip.note != null) {
+                // Cloned voice produced no audio. Say so and use the tablet voice, never claim success.
+                runOnUiThread(() -> {
+                    if (topBotStatus != null) topBotStatus.setText(clip.note);
+                    Toast.makeText(NativeActivity.this, clip.note, Toast.LENGTH_SHORT).show();
+                });
+                voiceEngine.speakDefaultChunk(text, false);
+                try { Thread.sleep(Math.min(12000, 350L * Math.max(1, text.split("\\s+").length))); } catch (InterruptedException ignored) {}
+                done.countDown();
             } else {
                 done.countDown();
             }
@@ -1062,7 +1187,7 @@ public class NativeActivity extends Activity {
                     byte[] audio = VoiceCloningEngine.synthesizeClonedSpeech(cv, text, elKey);
                     if (audio != null && audio.length >= 200) return new AltClip(audio, true);
                 }
-                return new AltClip(null, true);
+                return new AltClip(null, false, VoiceCloningEngine.SYNTHESIS_NEEDS_BACKEND + " (no cloned audio produced).");
             }
             if (ExtraVoices.ENGINE_KOKORO_CLOUD.equals(engine)) {
                 return new AltClip(ExtraVoices.cloudKokoroSynth(CloudServices.DEFAULT_CLOUDFLARE_BRIDGE_URL,
@@ -1298,6 +1423,7 @@ public class NativeActivity extends Activity {
                 rootFrame.removeView(pinOverlay);
                 pinOverlay = null;
                 ecosystemBus.broadcast(EcosystemEvents.Type.STATUS, "app", "sourcehub");
+                showPendingEcosystemHandoff();
             } else {
                 err.setText("Invalid PIN — enter 0110.");
             }
@@ -1310,6 +1436,7 @@ public class NativeActivity extends Activity {
     // ==================== PAGE ROUTER ====================
     private void showPage(int idx) {
         currentPage = idx;
+        if (idx == 13) scheduleIssuePolling(); else stopIssuePolling();
         pageHost.removeAllViews();
 
         if (idx == 0) {
@@ -1338,6 +1465,8 @@ public class NativeActivity extends Activity {
             case 9: buildPageCallsMailX(col); break;
             case 10: buildPageCartTravel(col); break;
             case 11: buildPageMemoryVault(col); break;
+            case 12: buildPageSettingsChecks(col); break;
+            case 13: buildPageIssueHealth(col); break;
             default: buildPageSettingsChecks(col); break;
         }
 
@@ -2514,13 +2643,13 @@ public class NativeActivity extends Activity {
 
         brainCard.addView(LuxeUi.subheading(this, theme, "Intelligence Tier (Zero Setup)"));
         String curModel = prefs.getString("cloud_model_override", "");
-        Button tFrontier = LuxeUi.goldButton(this, theme, "Grok 4.7", curModel.isEmpty() || LiveReasoningEngine.DEFAULT_FRONTIER_MODEL.equals(curModel), v -> { prefs.edit().putString("cloud_model_override", LiveReasoningEngine.DEFAULT_FRONTIER_MODEL).apply(); showPage(1); });
+        Button tFrontier = LuxeUi.goldButton(this, theme, LiveReasoningEngine.FRONTIER_DISPLAY_NAME, curModel.isEmpty() || LiveReasoningEngine.DEFAULT_FRONTIER_MODEL.equals(curModel), v -> { prefs.edit().putString("cloud_model_override", LiveReasoningEngine.DEFAULT_FRONTIER_MODEL).apply(); showPage(1); });
         Button tClaude = LuxeUi.goldButton(this, theme, "Claude Haiku 4.5", "anthropic/claude-haiku-4.5".equals(curModel), v -> { prefs.edit().putString("cloud_model_override", "anthropic/claude-haiku-4.5").apply(); showPage(1); });
         Button tGpt = LuxeUi.goldButton(this, theme, "GPT-4o", "openai/gpt-4o".equals(curModel), v -> { prefs.edit().putString("cloud_model_override", "openai/gpt-4o").apply(); showPage(1); });
         Button tGem = LuxeUi.goldButton(this, theme, "Gemini 2.5 Lite", "google/gemini-2.5-flash-lite".equals(curModel), v -> { prefs.edit().putString("cloud_model_override", "google/gemini-2.5-flash-lite").apply(); showPage(1); });
         brainCard.addView(LuxeUi.buttonRow(this, tFrontier, tClaude, tGpt, tGem));
 
-        EditText modelOverride = LuxeUi.field(this, theme, "Custom model override (default: Grok 4.7 on Cloud Bridge)");
+        EditText modelOverride = LuxeUi.field(this, theme, "Custom model override (default: Source Frontier (bridged) on Cloud Bridge)");
         modelOverride.setText(prefs.getString("cloud_model_override", ""));
         brainCard.addView(modelOverride);
 
@@ -2590,7 +2719,7 @@ public class NativeActivity extends Activity {
         card.addView(repoField);
         card.addView(pathField);
         card.addView(instrField);
-        card.addView(LuxeUi.goldButton(this, theme, "AI Edit, Commit to main & Trigger CI Build", true, v -> bg.submit(() -> {
+        card.addView(LuxeUi.goldButton(this, theme, "AI Edit, Commit to Work Branch & Open PR", true, v -> bg.submit(() -> {
             String rQuery = repoField.getText() == null ? "" : repoField.getText().toString().trim();
             String fPath = pathField.getText() == null ? "" : pathField.getText().toString().trim();
             String instr = instrField.getText() == null ? "" : instrField.getText().toString().trim();
@@ -2821,14 +2950,118 @@ public class NativeActivity extends Activity {
         vCard.addView(vLabel);
         vCard.addView(vSecret);
         vCard.addView(LuxeUi.goldButton(this, theme, "Save Encrypted Secret", true, v -> {
-            if (!vLabel.getText().toString().trim().isEmpty() && !vSecret.getText().toString().trim().isEmpty()) {
-                vaultStore.put("secret", vLabel.getText().toString().trim(), "Encrypted secret", vSecret.getText().toString().trim());
+            String label = vLabel.getText().toString().trim();
+            String secret = vSecret.getText().toString().trim();
+            if (!label.isEmpty() && !secret.isEmpty()) {
+                vaultStore.put("secret", label, "Encrypted secret", secret);
+                if ("GitHub".equalsIgnoreCase(label)) {
+                    HubStore.vaultPut(NativeActivity.this, "github-token", secret);
+                }
                 vSecret.setText("");
                 vList.setText(formatVault(vaultStore.list()));
             }
         }));
         vCard.addView(vList);
         col.addView(vCard);
+    }
+
+    // ==================== ISSUE & HEALTH QUEUE ====================
+    private void buildPageIssueHealth(LinearLayout col) {
+        LinearLayout header = LuxeUi.card(this, theme);
+        header.addView(LuxeUi.heading(this, theme, "Issue & Health"));
+        EcosystemProtocol.IssueQueue queue = EcoIssueReporter.loadQueue(this);
+        String tokenState = getGitHubToken().isEmpty()
+                ? "Save a GitHub PAT in Memory & Vault (label GitHub) to sync with GitHub Issues."
+                : "GitHub PAT ready. Refreshes every 60 seconds while this page is open.";
+        header.addView(LuxeUi.body(this, theme,
+                "Unread: " + queue.unreadCount() + " • Events: " + queue.entries().size()
+                        + " • Pending outbox: " + EcoIssueReporter.pendingOutboxCount(this) + "\n" + tokenState));
+        Button refresh = LuxeUi.goldButton(this, theme, "Refresh From GitHub", true, v -> pollIssueQueueAsync(true));
+        Button testEvent = LuxeUi.goldButton(this, theme, "Add Local Test Event", false, v -> addLocalTestIssue());
+        header.addView(LuxeUi.buttonRow(this, refresh, testEvent));
+        col.addView(header);
+
+        if (queue.entries().isEmpty()) {
+            LinearLayout empty = LuxeUi.card(this, theme);
+            empty.addView(LuxeUi.body(this, theme, "No issue events yet. Events from the five apps appear here after the PAT polls GitHub Issues labeled issue-event."));
+            col.addView(empty);
+            return;
+        }
+
+        for (final EcosystemProtocol.QueueEntry entry : queue.entries()) {
+            JSONObject event = entry.event;
+            LinearLayout card = LuxeUi.card(this, theme);
+            String state = entry.triageState;
+            String severity = event.optString("severity", "info").toUpperCase(Locale.US);
+            card.addView(LuxeUi.subheading(this, theme, severity + " • " + event.optString("app", "app") + " • " + state));
+            String issueRef = entry.issueNumber > 0 ? "GitHub #" + entry.issueNumber : "Local event";
+            card.addView(LuxeUi.body(this, theme,
+                    event.optString("code", "error") + ": " + event.optString("message", "")
+                            + "\n" + issueRef + " • " + event.optString("created_at", "")));
+            String next = "new".equals(state) ? "triaged"
+                    : "triaged".equals(state) ? "acknowledged"
+                    : "acknowledged".equals(state) ? "resolved" : "";
+            Button triageBtn = null;
+            if (!next.isEmpty()) {
+                final String nextState = next;
+                triageBtn = LuxeUi.goldButton(this, theme, "Mark " + next, false, v -> {
+                    EcoIssueReporter.triage(NativeActivity.this, entry.id(), nextState);
+                    showPage(13);
+                });
+            }
+            Button openGithub = null;
+            if (!entry.issueUrl.isEmpty()) {
+                openGithub = LuxeUi.goldButton(this, theme, "Open in GitHub", false, v -> openUrlInApp(entry.issueUrl));
+            }
+            if (triageBtn != null && openGithub != null) card.addView(LuxeUi.buttonRow(this, triageBtn, openGithub));
+            else if (triageBtn != null) card.addView(triageBtn);
+            else if (openGithub != null) card.addView(openGithub);
+            col.addView(card);
+        }
+    }
+
+    private void addLocalTestIssue() {
+        JSONObject ctx = new JSONObject();
+        try {
+            ctx.put("screen", "Issue & Health").put("operation", "test");
+        } catch (Exception ignored) {}
+        EcoIssueReporter.report(this, EcosystemProtocol.APP_SOURCE_HUB, BuildConfig.VERSION_NAME,
+                "warning", "runtime", "TEST_EVENT", "Local issue queue check", ctx, "", 0L);
+        showPage(13);
+        Toast.makeText(this, "Local test issue added (no network loop).", Toast.LENGTH_SHORT).show();
+    }
+
+    private void scheduleIssuePolling() {
+        if (issuePollHandler == null) {
+            issuePollHandler = new android.os.Handler(android.os.Looper.getMainLooper());
+        }
+        issuePollHandler.removeCallbacksAndMessages(null);
+        issuePollHandler.postDelayed(() -> {
+            if (currentPage == 13) pollIssueQueueAsync(false);
+        }, 60_000L);
+    }
+
+    private void stopIssuePolling() {
+        if (issuePollHandler != null) issuePollHandler.removeCallbacksAndMessages(null);
+    }
+
+    private void pollIssueQueueAsync(final boolean redraw) {
+        final String token = getGitHubToken();
+        if (token.isEmpty()) {
+            if (redraw) runOnUiThread(() -> { if (currentPage == 13) showPage(13); });
+            else scheduleIssuePolling();
+            return;
+        }
+        bg.submit(() -> {
+            EcoIssueReporter.flush(NativeActivity.this, token);
+            int added = EcoIssueReporter.poll(NativeActivity.this, token);
+            runOnUiThread(() -> {
+                if (currentPage == 13) {
+                    if (redraw || added > 0) showPage(13);
+                    else scheduleIssuePolling();
+                }
+            });
+        });
     }
 
     // ==================== PAGE 13: 100% INTERACTIVE SETTINGS HUB (WITH BACK BUTTONS) ====================
@@ -2851,7 +3084,7 @@ public class NativeActivity extends Activity {
                 "Studio • Kokoro • Google", v -> openSettingsSubPage("voice")));
 
         col.addView(LuxeUi.settingsRow(this, theme, "Intelligence Tier & Brain",
-                "Active tier: " + (LiveReasoningEngine.DEFAULT_FRONTIER_MODEL.equals(activeModel) ? "Grok 4.7" : activeModel),
+                "Active tier: " + (LiveReasoningEngine.DEFAULT_FRONTIER_MODEL.equals(activeModel) ? LiveReasoningEngine.FRONTIER_DISPLAY_NAME : activeModel),
                 "Zero Setup", v -> openSettingsSubPage("brain")));
 
         col.addView(LuxeUi.settingsRow(this, theme, "Web Browsing & Browser Hands",
@@ -2871,12 +3104,12 @@ public class NativeActivity extends Activity {
                 "Check", v -> openSettingsSubPage("diagnostics")));
 
         col.addView(LuxeUi.settingsRow(this, theme, "Cloud Bridge & Ecosystem",
-                "sourcehub-bridge v2.2.0 • Shared Cert " + EcosystemPins.CERT_SHARED.substring(0, 8) + "...",
+                "sourcehub-bridge v2.3.0 • Shared Cert " + EcosystemPins.CERT_SHARED.substring(0, 8) + "...",
                 "Connected", v -> openSettingsSubPage("cloud")));
 
         col.addView(LuxeUi.settingsRow(this, theme, "About & Release Installer",
-                "SourceHub v2.2.1 (vc28) • One-tap Install Latest APK",
-                "v2.2.1", v -> openSettingsSubPage("about")));
+                "SourceHub v2.3.0 (vc29) • One-tap Install Latest APK",
+                "v2.3.0", v -> openSettingsSubPage("about")));
     }
 
     private void openSettingsSubPage(String sub) {
@@ -2904,7 +3137,7 @@ public class NativeActivity extends Activity {
                 String openAiRtKey = prefs.getString(FullDuplexVoiceEngine.PREF_OPENAI_REALTIME_KEY, "");
                 String activeTransport = FullDuplexVoiceEngine.transportLabel(FullDuplexVoiceEngine.selectTransport(openAiRtKey));
                 card.addView(LuxeUi.subheading(this, theme, "Full-Duplex Speech-to-Speech (S2S)"));
-                card.addView(LuxeUi.body(this, theme, "Transport: " + activeTransport + " • Low-latency turn-taking (" + FullDuplexVoiceEngine.LOW_LATENCY_SILENCE_MS + "ms VAD), background reasoning & instant barge-in."));
+                card.addView(LuxeUi.body(this, theme, "Transport: " + activeTransport + " • Low-latency turn-taking (" + FullDuplexVoiceEngine.LOW_LATENCY_SILENCE_MS + "ms VAD), background reasoning & instant barge-in. OpenAI Realtime is available only when an OpenAI key is saved; otherwise Source Hub uses bridge voice (turn-based)."));
                 card.addView(LuxeUi.goldButton(this, theme,
                         fullDuplexOn ? "Full-Duplex S2S: ON (" + activeTransport + ")" : "Full-Duplex S2S: OFF (Tap to Enable)",
                         fullDuplexOn, v -> {
@@ -3044,7 +3277,7 @@ public class NativeActivity extends Activity {
 
                 // --- 5. Real 2-Minute Neural Voice Cloning ---
                 card.addView(LuxeUi.subheading(this, theme, "Clone Voice (2-Min Neural Sample)"));
-                card.addView(LuxeUi.body(this, theme, "Record up to 2 minutes (120s) of speech. Clones via ElevenLabs Instant Cloning (if key saved) or Local Termux XTTS/F5-TTS at 127.0.0.1:8097."));
+                card.addView(LuxeUi.body(this, theme, "Record up to 2 minutes (120s) of speech. Clones via ElevenLabs Instant Cloning (if key saved) or Local Termux XTTS/F5-TTS at 127.0.0.1:8097. Playback of a cloned voice needs an ElevenLabs key or the Termux server; if no audio is produced, the app says so instead of claiming success."));
                 final EditText cloneNameField = LuxeUi.field(this, theme, "Cloned voice name (e.g. Kate Sovereign)");
                 final TextView cloneStatusView = LuxeUi.body(this, theme, lastCloneSampleWav != null && lastCloneSampleWav.exists()
                         ? "Sample ready: " + lastCloneSampleSec + "s (" + lastCloneSampleWav.getName() + ")"
@@ -3090,7 +3323,7 @@ public class NativeActivity extends Activity {
                         selectVoiceEngine(ExtraVoices.ENGINE_CLONED, null, null);
                         runOnUiThread(() -> {
                             cloneStatusView.setText("Cloned '" + cv.name + "' via " + cv.backend + " (" + cv.durationSec + "s).");
-                            previewSelectedVoice("Hi Kate, your cloned voice " + cv.name + " is live.");
+                            previewSelectedVoice("Hi Kate, testing your cloned voice " + cv.name + ".");
                             openSettingsSubPage("voice");
                         });
                     } catch (Exception ex) {
@@ -3114,12 +3347,17 @@ public class NativeActivity extends Activity {
                     String activeCloneId = prefs.getString(VoiceCloningEngine.PREF_ACTIVE_CLONE_ID, "");
                     for (final VoiceCloningEngine.ClonedVoice cv : savedClones) {
                         boolean isActiveClone = ExtraVoices.ENGINE_CLONED.equals(selEngine) && cv.id.equals(activeCloneId);
-                        Button useClone = LuxeUi.goldButton(this, theme, cv.name + " (" + cv.backend + ")", isActiveClone, v -> {
+                        String elKeyForClone = prefs.getString(VoiceCloningEngine.PREF_ELEVENLABS_KEY, "");
+                        boolean canPlayClone = VoiceCloningEngine.canTrySynthesis(cv, elKeyForClone);
+                        String cloneLabel = cv.name + " (" + cv.backend + ")"
+                                + (canPlayClone ? "" : " — " + VoiceCloningEngine.SYNTHESIS_NEEDS_BACKEND);
+                        Button useClone = LuxeUi.goldButton(this, theme, cloneLabel, isActiveClone, v -> {
                             prefs.edit().putString(VoiceCloningEngine.PREF_ACTIVE_CLONE_ID, cv.id).apply();
                             selectVoiceEngine(ExtraVoices.ENGINE_CLONED, null, null);
-                            previewSelectedVoice("Hi Kate, speaking with your cloned voice " + cv.name + ".");
+                            previewSelectedVoice("Hi Kate, testing your cloned voice " + cv.name + ".");
                             openSettingsSubPage("voice");
                         });
+                        useClone.setEnabled(canPlayClone);
                         Button delClone = LuxeUi.goldButton(this, theme, "Delete", false, v -> {
                             voiceCloningEngine.deleteClone(cv.id);
                             openSettingsSubPage("voice");
@@ -3155,9 +3393,9 @@ public class NativeActivity extends Activity {
                 String curModel = prefs.getString("cloud_model_override", LiveReasoningEngine.DEFAULT_FRONTIER_MODEL);
                 if (curModel.isEmpty()) curModel = LiveReasoningEngine.DEFAULT_FRONTIER_MODEL;
                 card.addView(LuxeUi.body(this, theme, "Choose the cloud intelligence tier routed through your zero-paste Cloudflare Bridge."));
-                card.addView(LuxeUi.goldButton(this, theme, "Grok 4.7 (Default)", LiveReasoningEngine.DEFAULT_FRONTIER_MODEL.equals(curModel), v -> {
+                card.addView(LuxeUi.goldButton(this, theme, LiveReasoningEngine.FRONTIER_DISPLAY_NAME + " (Default)", LiveReasoningEngine.DEFAULT_FRONTIER_MODEL.equals(curModel), v -> {
                     prefs.edit().putString("cloud_model_override", LiveReasoningEngine.DEFAULT_FRONTIER_MODEL).apply();
-                    Toast.makeText(this, "Switched to Grok 4.7", Toast.LENGTH_SHORT).show();
+                    Toast.makeText(this, "Switched to " + LiveReasoningEngine.FRONTIER_DISPLAY_NAME, Toast.LENGTH_SHORT).show();
                     openSettingsSubPage("brain");
                 }));
                 card.addView(LuxeUi.goldButton(this, theme, "Claude Haiku 4.5", "anthropic/claude-haiku-4.5".equals(curModel), v -> {
@@ -3242,7 +3480,7 @@ public class NativeActivity extends Activity {
             default: {
                 card.addView(LuxeUi.backHeader(this, theme, "About & Release Installer", v -> openSettingsSubPage("")));
                 TextView relTv = LuxeUi.body(this, theme,
-                        "SourceHub v2.2.1 (versionCode 28)\n"
+                        "SourceHub v2.3.0 (versionCode 29)\n"
                         + "Samsung Galaxy Tab S11 • arm64-v8a • Unified Signing Key\n"
                         + "Tap below to download and install the latest signed APK directly.");
                 card.addView(relTv);
@@ -3274,8 +3512,26 @@ public class NativeActivity extends Activity {
     }
 
     private String getGitHubToken() {
+        String keystoreToken = HubStore.vaultGet(this, "github-token");
+        if (keystoreToken != null && !keystoreToken.trim().isEmpty()) return keystoreToken.trim();
         VaultStore.VaultEntry e = vaultStore.find("secret", "GitHub");
         return e == null ? "" : e.secretValue;
+    }
+
+    private void maybeRequestNotificationPermission() {
+        EcoNotify.ensureChannels(this);
+        if (Build.VERSION.SDK_INT < 33) return;
+        if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) == PackageManager.PERMISSION_GRANTED) return;
+        if (prefs.getBoolean("notification_permission_asked", false)) return;
+        new AlertDialog.Builder(this)
+                .setTitle("Allow Source Hub notifications?")
+                .setMessage("Source Hub uses notifications for task status, ecosystem issue alerts, and live call controls. You can deny this and still use every core feature.")
+                .setPositiveButton("Allow", (d, w) -> {
+                    prefs.edit().putBoolean("notification_permission_asked", true).apply();
+                    requestPermissions(new String[]{Manifest.permission.POST_NOTIFICATIONS}, REQ_NOTIFICATIONS);
+                })
+                .setNegativeButton("Not now", (d, w) -> prefs.edit().putBoolean("notification_permission_asked", true).apply())
+                .show();
     }
 
     private void updateComposerPrimaryButton() {
@@ -3318,6 +3574,7 @@ public class NativeActivity extends Activity {
             if (voiceEngine != null) voiceEngine.shutdown();
         }
         if (multiAgentRunner != null) multiAgentRunner.shutdown();
+        stopIssuePolling();
         bg.shutdownNow();
     }
 }

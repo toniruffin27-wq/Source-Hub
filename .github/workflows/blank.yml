@@ -34,7 +34,7 @@ on:
 
 jobs:
   apk:
-    name: Build & Verify Source Hub v2.2.1 APK
+    name: Build & Verify Source Hub v2.3.0 APK
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -177,7 +177,7 @@ jobs:
           - **On-Demand Web Browsing & Browser Hands:** Live \`/web/fetch\`, \`/web/act\`, and \`/web/download\` wired through \`sourcehub-bridge\` v2.2.0 + in-app interactive WebView hands.
           - **Online File Downloads in Chat:** Downloaded files appear as rich interactive attachment cards right inside the scrollable chat feed (Install APK / Open / Share).
           - **Multi-Project & Multi-Chat Switcher:** Start new chats or projects in the sidebar and switch back to any previous chat/project with full history preserved.
-          - **Grok 4.7 Frontier Cloud Tier & Natural Eve Dialogue:** Zero-setup Grok 4.7 default tier + warm, natural, continuous back-and-forth conversation style + GitHub capability research.
+          - **Source Frontier (bridged) & Natural Eve Dialogue:** Zero-setup bridged Source Frontier default tier + warm, natural, continuous back-and-forth conversation style + GitHub capability research.
           - **100% Interactive Settings with Back Buttons & Elevated v7 Polish:** Every Settings item opens a real interactive sub-page with a working Back button, plus prominent one-tap **Install APK** buttons on every app & build card.
 
           Built from \`${GITHUB_SHA}\` (CI run \`${GITHUB_RUN_ID}\`).

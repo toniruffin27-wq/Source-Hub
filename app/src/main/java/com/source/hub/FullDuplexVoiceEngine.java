@@ -1,5 +1,6 @@
 package com.source.hub;
 
+import android.annotation.SuppressLint;
 import android.media.AudioAttributes;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
@@ -134,7 +135,7 @@ public final class FullDuplexVoiceEngine {
         if (TRANSPORT_OPENAI_REALTIME.equals(transport)) {
             return "OpenAI Realtime S2S";
         }
-        return "SourceHub Bridge S2S";
+        return "Bridge voice (turn-based)";
     }
 
     public static String mapToRealtimeVoice(String voiceName) {
@@ -475,6 +476,8 @@ public final class FullDuplexVoiceEngine {
         }
     }
 
+    // RECORD_AUDIO is requested before a live call starts; a revoked permission is caught below.
+    @SuppressLint("MissingPermission")
     private void streamMicToRealtime(OutputStream out) {
         int minIn = AudioRecord.getMinBufferSize(REALTIME_SAMPLE_RATE, AudioFormat.CHANNEL_IN_MONO, AudioFormat.ENCODING_PCM_16BIT);
         AudioRecord rec = null;
@@ -493,6 +496,7 @@ public final class FullDuplexVoiceEngine {
                     sendWsTextFrame(out, buildRealtimeAudioAppendJson(chunk).toString());
                 }
             }
+        } catch (SecurityException ignored) {
         } catch (Throwable ignored) {
         } finally {
             if (rec != null) {

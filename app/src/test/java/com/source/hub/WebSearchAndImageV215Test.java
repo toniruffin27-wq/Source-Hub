@@ -123,7 +123,7 @@ public class WebSearchAndImageV215Test {
         assertTrue(na.contains("WebSearchAndImageClient.fetchWebImage"));
         assertTrue(na.contains("WebSearchAndImageClient.buildLiveVoiceSystemPrompt"));
         assertTrue(na.contains("setClipToOutline(true)"));
-        assertTrue(na.contains("SourceHub v2.2.1 (vc28)"));
+        assertTrue(na.contains("SourceHub v2.3.0 (vc29)"));
 
         try (Stream<Path> walk = Files.walk(srcRoot.toPath())) {
             for (Path p : (Iterable<Path>) walk::iterator) {
@@ -141,7 +141,7 @@ public class WebSearchAndImageV215Test {
         File g = new File("build.gradle");
         if (!g.isFile()) g = new File("app/build.gradle");
         String gradle = new String(Files.readAllBytes(g.toPath()), StandardCharsets.UTF_8);
-        assertTrue(gradle.contains("versionCode 28"));
-        assertTrue(gradle.contains("versionName \"2.2.1\""));
+        assertTrue(gradle.contains("versionCode 29"));
+        assertTrue(gradle.contains("versionName \"2.3.0\""));
     }
 }

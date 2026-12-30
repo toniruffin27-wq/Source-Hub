@@ -1,5 +1,6 @@
 package com.source.hub;
 
+import android.annotation.SuppressLint;
 import android.media.AudioFormat;
 import android.media.AudioRecord;
 import android.media.MediaRecorder;
@@ -50,6 +51,19 @@ public final class VoiceCloningEngine {
     public static final String ELEVENLABS_ADD_URL = "https://api.elevenlabs.io/v1/voices/add";
     public static final String ELEVENLABS_TTS_BASE = "https://api.elevenlabs.io/v1/text-to-speech/";
     public static final String TERMUX_CLONE_BASE = "http://127.0.0.1:8097";
+    public static final String SYNTHESIS_NEEDS_BACKEND = "Needs ElevenLabs key or Termux";
+
+    /**
+     * True when synthesis has the credentials it needs to be attempted. Local Termux backends
+     * still need the local server running; a null result is handled as "no audio produced".
+     */
+    public static boolean canTrySynthesis(ClonedVoice voice, String elevenLabsKey) {
+        if (voice == null) return false;
+        if (BACKEND_ELEVENLABS.equals(voice.backend)) {
+            return !voice.remoteVoiceId.isEmpty() && elevenLabsKey != null && !elevenLabsKey.trim().isEmpty();
+        }
+        return true;
+    }
 
     public static final class ClonedVoice {
         public final String id;
@@ -161,6 +175,8 @@ public final class VoiceCloningEngine {
     }
 
     /** Records up to 120 seconds (2 minutes) of 16kHz PCM16 mono audio into outWav. */
+    // RECORD_AUDIO is requested before cloning starts; a revoked permission is caught below.
+    @SuppressLint("MissingPermission")
     public void startRecording(final File outWav, final RecordListener listener) {
         if (!recording.compareAndSet(false, true)) return;
         lastRecordedSeconds = 0;
@@ -199,6 +215,8 @@ public final class VoiceCloningEngine {
                     raf.seek(0);
                     raf.write(buildWavHeader(totalBytes, SAMPLE_RATE, CHANNELS, BITS_PER_SAMPLE));
                 }
+            } catch (SecurityException se) {
+                err = "Microphone permission is required to record a voice sample.";
             } catch (Throwable t) {
                 err = t.getMessage();
             } finally {

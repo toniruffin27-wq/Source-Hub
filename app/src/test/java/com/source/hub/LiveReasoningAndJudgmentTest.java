@@ -169,7 +169,7 @@ public class LiveReasoningAndJudgmentTest {
 
         // Consequential external send -> pauses for one crisp spoken confirmation
         ExecutiveJudgmentEngine.Analysis ext = eje.analyze(
-                "Send email to kingdomofkate@gmail.com saying the build is ready",
+                "Send email to friend@example.com saying the build is ready",
                 true, ExecutiveJudgmentEngine.ContextSnapshot.defaults());
         assertEquals(ExecutiveJudgmentEngine.Reversibility.CONSEQUENTIAL_CONFIRM, ext.reversibility);
         assertEquals(ExecutiveJudgmentEngine.ActionPosture.CONFIRM_SPOKEN_ONCE, ext.posture);

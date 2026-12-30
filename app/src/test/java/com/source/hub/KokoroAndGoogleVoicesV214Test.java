@@ -228,7 +228,7 @@ public class KokoroAndGoogleVoicesV214Test {
         File g = new File("build.gradle");
         if (!g.isFile()) g = new File("app/build.gradle");
         String gradle = new String(Files.readAllBytes(g.toPath()), StandardCharsets.UTF_8);
-        assertTrue(gradle.contains("versionCode 28"));
-        assertTrue(gradle.contains("versionName \"2.2.1\""));
+        assertTrue(gradle.contains("versionCode 29"));
+        assertTrue(gradle.contains("versionName \"2.3.0\""));
     }
 }

@@ -201,13 +201,13 @@ public class ConversationMemoryV221Test {
         File appGradle = new File("build.gradle");
         if (!appGradle.isFile()) appGradle = new File("app/build.gradle");
         String gradle = new String(Files.readAllBytes(appGradle.toPath()), java.nio.charset.StandardCharsets.UTF_8);
-        assertTrue(gradle.contains("versionCode 28"));
-        assertTrue(gradle.contains("versionName \"2.2.1\""));
+        assertTrue(gradle.contains("versionCode 29"));
+        assertTrue(gradle.contains("versionName \"2.3.0\""));
         File srcRoot = new File("src/main");
         if (!srcRoot.isDirectory()) srcRoot = new File("app/src/main");
         String na = new String(Files.readAllBytes(new File(srcRoot, "java/com/source/hub/NativeActivity.java").toPath()),
                 java.nio.charset.StandardCharsets.UTF_8);
-        assertTrue(na.contains("SourceHub v2.2.1 (vc28)"));
+        assertTrue(na.contains("SourceHub v2.3.0 (vc29)"));
         assertTrue(na.contains("hydrateFromTranscript"));
         assertTrue(na.contains("submitDurableFollowThrough"));
         assertTrue(na.contains("appendCallRecapMarker"));

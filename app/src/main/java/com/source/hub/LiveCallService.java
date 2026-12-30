@@ -1,8 +1,6 @@
 package com.source.hub;
 
 import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.app.Service;
 import android.content.Context;
@@ -18,7 +16,7 @@ import android.os.IBinder;
  * Provides an ongoing notification with Mute/Unmute and End Call actions synced with NativeActivity.
  */
 public final class LiveCallService extends Service {
-    public static final String CHANNEL_ID = "sourcehub-live-call";
+    public static final String CHANNEL_ID = EcoNotify.CHANNEL_STATUS;
     public static final int NOTIFICATION_ID = 77;
     public static final String ACTION_START = "com.source.hub.LIVE_CALL_START";
     public static final String ACTION_UPDATE = "com.source.hub.LIVE_CALL_UPDATE";
@@ -131,12 +129,7 @@ public final class LiveCallService extends Service {
     }
 
     private Notification buildNotification() {
-        NotificationManager nm = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (Build.VERSION.SDK_INT >= 26 && nm != null) {
-            NotificationChannel ch = new NotificationChannel(CHANNEL_ID, "SourceHub Live Voice Call", NotificationManager.IMPORTANCE_LOW);
-            ch.setDescription("Keeps live voice calls running seamlessly while you use other apps.");
-            nm.createNotificationChannel(ch);
-        }
+        EcoNotify.ensureChannels(this);
 
         int piFlags = Build.VERSION.SDK_INT >= 23 ? PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT : PendingIntent.FLAG_UPDATE_CURRENT;
         Intent openIntent = new Intent(this, NativeActivity.class);
@@ -149,9 +142,7 @@ public final class LiveCallService extends Service {
         Intent endIntent = new Intent(this, LiveCallService.class).setAction(ACTION_END_CALL);
         PendingIntent endPi = PendingIntent.getService(this, 3, endIntent, piFlags);
 
-        Notification.Builder b = Build.VERSION.SDK_INT >= 26
-                ? new Notification.Builder(this, CHANNEL_ID)
-                : new Notification.Builder(this);
+        Notification.Builder b = new Notification.Builder(this, CHANNEL_ID);
         return b.setSmallIcon(android.R.drawable.ic_btn_speak_now)
                 .setContentTitle("Live Call with " + currentBotName)
                 .setContentText(currentMuted ? "Microphone muted — tap Unmute or return to SourceHub" : "Listening in background — transcript syncing to chat")

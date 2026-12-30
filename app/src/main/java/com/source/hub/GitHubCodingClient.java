@@ -10,6 +10,7 @@ import java.io.InputStreamReader;
 import java.io.OutputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
+import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.Base64;
@@ -218,13 +219,21 @@ public final class GitHubCodingClient {
 
     /**
      * AI-powered file editor: fetches current file from GitHub, asks SourceHub Cloud Bridge AI
-     * to apply the requested edit/fix/upgrade, and commits the updated file directly to the repo.
+     * to apply the requested edit/fix/upgrade, commits to a work branch, and opens a PR.
+     * Passing an empty branch or main derives an overhaul/<short-id> work branch.
      */
     public String aiEditAndCommitFile(String repo, String filePath, String instruction, String branch) {
         if (repo == null || repo.trim().isEmpty()) return "Missing repository name.";
         if (filePath == null || filePath.trim().isEmpty()) return "Missing file path.";
         if (instruction == null || instruction.trim().isEmpty()) return "Missing edit/fix instruction.";
-        String targetBranch = (branch == null || branch.trim().isEmpty()) ? "main" : branch.trim();
+        String baseBranch = "main";
+        String targetBranch = branch == null ? "" : branch.trim();
+        if (targetBranch.isEmpty() || targetBranch.equalsIgnoreCase("main")) {
+            targetBranch = "overhaul/" + java.util.UUID.randomUUID().toString().substring(0, 8);
+        }
+        if (!isWorkBranch(baseBranch, targetBranch)) {
+            return "Refused: direct commits to main are not allowed by default. Use a work branch.";
+        }
         String existing = getFileContent(repo.trim(), filePath.trim());
         try {
             String prompt = "You are SourceHub's autonomous code editor. Return ONLY the complete updated file content with NO markdown code fences or extra commentary.\n"
@@ -270,10 +279,14 @@ public final class GitHubCodingClient {
             updated = stripCodeFences(updated);
             if (updated.isEmpty()) return "AI returned empty file content; aborted commit.";
             String commitMsg = "SourceHub AI edit: " + (instruction.length() > 60 ? instruction.substring(0, 60) : instruction);
-            boolean ok = putFileContent(repo.trim(), filePath.trim(), updated, commitMsg, targetBranch);
-            return ok
-                    ? "Committed updated " + filePath + " to " + repo + " (" + targetBranch + ")."
-                    : "Failed to commit " + filePath + " to " + repo + ".";
+            boolean ok = putFileContentOnWorkBranch(repo.trim(), filePath.trim(), updated, commitMsg,
+                    baseBranch, targetBranch);
+            if (!ok) return "Failed to commit " + filePath + " to " + repo + " on work branch " + targetBranch + ".";
+            String pr = createPullRequest(repo.trim(), "SourceHub edit: " + filePath, targetBranch, baseBranch,
+                    "Automated edit by Source Hub. Review the diff, wait for CI on the work branch, then merge.");
+            return "Committed updated " + filePath + " to " + repo + " on work branch " + targetBranch + "."
+                    + (pr.isEmpty() ? " Could not open a pull request (check PAT pull-request scope)."
+                    : " Pull request: " + pr);
         } catch (Exception e) {
             return "AI edit error: " + e.getMessage();
         }
@@ -438,6 +451,136 @@ public final class GitHubCodingClient {
         return code >= 200 && code < 300;
     }
 
+    public static final class CreatedIssue {
+        public final int number;
+        public final String url;
+
+        public CreatedIssue(int number, String url) {
+            this.number = number;
+            this.url = url == null ? "" : url;
+        }
+    }
+
+    /** Creates an issue in the given repository. Returns null when GitHub rejects the request. */
+    public CreatedIssue createIssue(String repo, String title, String body, JSONArray labels) {
+        if (!hasToken() || repo == null || repo.trim().isEmpty()) return null;
+        try {
+            JSONObject payload = new JSONObject()
+                    .put("title", title == null ? "[IssueEvent]" : title)
+                    .put("body", body == null ? "" : body);
+            if (labels != null) payload.put("labels", labels);
+            ApiResponse response = requestWithCode("POST", API + "/repos/" + repo.trim() + "/issues", payload.toString());
+            if (response.code < 200 || response.code >= 300) return null;
+            JSONObject issue = new JSONObject(response.body);
+            int number = issue.optInt("number", 0);
+            if (number <= 0) return null;
+            return new CreatedIssue(number, issue.optString("html_url", ""));
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    /** Lists open issues carrying the issue-event label, newest first. */
+    public JSONArray listIssueEvents(String repo) {
+        if (!hasToken() || repo == null || repo.trim().isEmpty()) return null;
+        String body = request("GET", API + "/repos/" + repo.trim()
+                + "/issues?state=open&labels=issue-event&per_page=50", null);
+        try {
+            return new JSONArray(body);
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public boolean commentOnIssue(String repo, int issueNumber, String body) {
+        if (!hasToken() || issueNumber <= 0) return false;
+        try {
+            ApiResponse response = requestWithCode("POST", API + "/repos/" + repo
+                    + "/issues/" + issueNumber + "/comments",
+                    new JSONObject().put("body", body == null ? "" : body).toString());
+            return response.code >= 200 && response.code < 300;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** A work branch must exist, differ from the base branch, and never be main. */
+    public static boolean isWorkBranch(String baseBranch, String workBranch) {
+        if (workBranch == null || workBranch.trim().isEmpty()) return false;
+        String work = workBranch.trim();
+        String base = baseBranch == null ? "main" : baseBranch.trim();
+        if (work.equalsIgnoreCase(base)) return false;
+        return !work.equalsIgnoreCase("main");
+    }
+
+    public boolean ensureBranch(String repo, String baseBranch, String workBranch) {
+        if (!hasToken() || !isWorkBranch(baseBranch, workBranch)) return false;
+        String base = baseBranch == null || baseBranch.trim().isEmpty() ? "main" : baseBranch.trim();
+        String work = workBranch.trim();
+        try {
+            ApiResponse baseRef = requestWithCode("GET", API + "/repos/" + repo + "/git/ref/heads/" + base, null);
+            if (baseRef.code == 200) {
+                String sha = new JSONObject(baseRef.body).optJSONObject("object") == null ? ""
+                        : new JSONObject(baseRef.body).optJSONObject("object").optString("sha", "");
+                if (sha.isEmpty()) return false;
+                ApiResponse created = requestWithCode("POST", API + "/repos/" + repo + "/git/refs",
+                        new JSONObject().put("ref", "refs/heads/" + work).put("sha", sha).toString());
+                return created.code == 201 || created.code == 422 || (created.code >= 200 && created.code < 300);
+            }
+            if (baseRef.code == 404) return false;
+            ApiResponse existing = requestWithCode("GET", API + "/repos/" + repo + "/git/ref/heads/" + work, null);
+            return existing.code == 200;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    /** Commits one file to an explicit work branch. Never commits directly to main. */
+    public boolean putFileContentOnWorkBranch(String repo, String path, String content, String commitMessage,
+                                              String baseBranch, String workBranch) {
+        if (!hasToken() || !isWorkBranch(baseBranch, workBranch)) return false;
+        if (!ensureBranch(repo, baseBranch, workBranch)) return false;
+        return putFileContent(repo, path, content, commitMessage, workBranch.trim());
+    }
+
+    public boolean dispatchWorkflowOnBranch(String repo, String workflowFile, String branch, JSONObject inputs) {
+        if (!hasToken() || branch == null || branch.trim().isEmpty() || branch.trim().equalsIgnoreCase("main")) {
+            return false;
+        }
+        return dispatchWorkflow(repo, workflowFile, branch.trim(), inputs);
+    }
+
+    public JSONArray getWorkflowRunsForBranch(String repo, String branch, String event) {
+        if (!hasToken() || branch == null || branch.trim().isEmpty()) return null;
+        try {
+            String q = URLEncoder.encode(branch.trim(), "UTF-8");
+            String ev = URLEncoder.encode(event == null || event.isEmpty() ? "workflow_dispatch" : event, "UTF-8");
+            String body = request("GET", API + "/repos/" + repo + "/actions/runs?branch=" + q
+                    + "&event=" + ev + "&per_page=10", null);
+            return new JSONObject(body).optJSONArray("workflow_runs");
+        } catch (Exception e) {
+            return null;
+        }
+    }
+
+    public JSONObject getWorkflowRun(String repo, long runId) {
+        if (!hasToken() || runId <= 0L) return new JSONObject();
+        try {
+            return new JSONObject(request("GET", API + "/repos/" + repo + "/actions/runs/" + runId, null));
+        } catch (Exception e) {
+            return new JSONObject();
+        }
+    }
+
+    public JSONObject getWorkflowRunJobs(String repo, long runId) {
+        if (!hasToken() || runId <= 0L) return new JSONObject();
+        try {
+            return new JSONObject(request("GET", API + "/repos/" + repo + "/actions/runs/" + runId + "/jobs", null));
+        } catch (Exception e) {
+            return new JSONObject();
+        }
+    }
+
     public String getLatestReleaseApkUrl(String repo) {
         VerifiedReleaseGate.Asset asset = fetchLatestReleaseApk(repo);
         return asset == null ? "" : asset.downloadUrl;
@@ -461,24 +604,38 @@ public final class GitHubCodingClient {
         return "";
     }
 
-    private String request(String method, String urlStr, String jsonBody) {
+    private static final class ApiResponse {
+        final int code;
+        final String body;
+
+        ApiResponse(int code, String body) {
+            this.code = code;
+            this.body = body == null ? "" : body;
+        }
+    }
+
+    private ApiResponse requestWithCode(String method, String urlStr, String jsonBody) {
         HttpURLConnection conn = null;
         try {
             conn = open(method, urlStr, jsonBody);
             int code = conn.getResponseCode();
             InputStream is = (code >= 200 && code < 400) ? conn.getInputStream() : conn.getErrorStream();
-            if (is == null) return "";
+            if (is == null) return new ApiResponse(code, "");
             StringBuilder sb = new StringBuilder();
             try (BufferedReader br = new BufferedReader(new InputStreamReader(is, StandardCharsets.UTF_8))) {
                 String line;
                 while ((line = br.readLine()) != null) sb.append(line).append("\n");
             }
-            return sb.toString();
+            return new ApiResponse(code, sb.toString());
         } catch (Exception e) {
-            return "";
+            return new ApiResponse(-1, "");
         } finally {
             if (conn != null) conn.disconnect();
         }
+    }
+
+    private String request(String method, String urlStr, String jsonBody) {
+        return requestWithCode(method, urlStr, jsonBody).body;
     }
 
     private int requestCode(String method, String urlStr, String jsonBody) {
@@ -502,7 +659,7 @@ public final class GitHubCodingClient {
             conn.setDoOutput(true);
             conn.setRequestProperty("Accept", "application/json");
             conn.setRequestProperty("Content-Type", "application/json");
-            conn.setRequestProperty("User-Agent", "SourceHub/2.1.1");
+            conn.setRequestProperty("User-Agent", "SourceHub/2.3.0");
             conn.setRequestProperty(CloudServices.BRIDGE_CLIENT_HEADER, bridgeClientSecret);
             String proxyBody = buildProxyPayload(method, urlStr, jsonBody).toString();
             try (OutputStream os = conn.getOutputStream()) {

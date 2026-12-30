@@ -15,6 +15,9 @@ public final class EcosystemEvents {
     public static final String ACTION_HANDOFF = "com.sourceai.action.ECOSYSTEM_HANDOFF";
     public static final String EXTRA_EVENT = "com.sourceai.extra.EVENT";
     public static final String EXTRA_HANDOFF = "com.sourceai.extra.HANDOFF";
+    /** v2.3.0: validated protocol packets handed to Source Hub by Source Bots. */
+    public static final String EXTRA_IDEA_BRIEF = "idea_brief";
+    public static final String EXTRA_BUILD_PACKET = "build_packet";
     public static final int VERSION = 1;
     public static final int MAX_BYTES = 16 * 1024;
     public static final long MAX_AGE_MS = 10 * 60_000L;

@@ -13,7 +13,7 @@ The icon opens the native screens, not the old page. The old page is still there
 
 ## What you see
 
-A thin blue band sits at the top. The pages are parchment with dark text. Buttons are rounded and gold. Dark panels are the Great Source plasma color. This is the look only. Source Hub is not the Great Source AI app.
+A thin matte gold band sits at the top. The pages are champagne and light peach with dark text. Buttons are rounded and gold. Dark panels use deep matte peach. This is the look only. Source Hub is not the Great Source AI app.
 
 The line under the title shows elapsed time and byte counts while a real request is running, then the result. A result is real only when that line shows an HTTP code, a saved file, or the system app that opened. The app does not mark work done by itself.
 
@@ -128,7 +128,7 @@ These open a system screen or a real download. They do not complete the outside 
 
 ## What this build does not do
 
-- It does not clone a voice from a sample.
+- It does not clone a voice without an ElevenLabs key or a local Termux cloning server. If synthesis returns no audio, it says so.
 - It does not keep a full-duplex call with overlap the way a phone call does.
 - It does not place phone calls, send email, or sit inside Zoom, Meet, or Teams.
 - It does not contain fake connector accounts. There is no list of thirty connected apps.

@@ -1,8 +1,6 @@
 package com.source.hub;
 
 import android.app.Notification;
-import android.app.NotificationChannel;
-import android.app.NotificationManager;
 import android.app.Service;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
@@ -13,7 +11,7 @@ import org.json.JSONArray;
 import org.json.JSONObject;
 
 public class TaskService extends Service {
-    private static final String CHANNEL = "sourcehub-queue";
+    private static final String CHANNEL = EcoNotify.CHANNEL_STATUS;
     private static int running;
 
     @Override
@@ -61,15 +59,8 @@ public class TaskService extends Service {
     }
 
     private Notification note() {
-        NotificationManager manager = (NotificationManager) getSystemService(NOTIFICATION_SERVICE);
-        if (Build.VERSION.SDK_INT >= 26 && manager != null) {
-            NotificationChannel channel = new NotificationChannel(CHANNEL, "Source Hub queue", NotificationManager.IMPORTANCE_LOW);
-            channel.setDescription("Shows while a saved Source Hub task is running.");
-            manager.createNotificationChannel(channel);
-        }
-        Notification.Builder builder = Build.VERSION.SDK_INT >= 26
-                ? new Notification.Builder(this, CHANNEL)
-                : new Notification.Builder(this);
+        EcoNotify.ensureChannels(this);
+        Notification.Builder builder = new Notification.Builder(this, CHANNEL);
         return builder
                 .setSmallIcon(android.R.drawable.stat_notify_sync)
                 .setContentTitle("Source Hub queue")

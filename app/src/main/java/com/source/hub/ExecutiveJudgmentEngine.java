@@ -370,7 +370,7 @@ public final class ExecutiveJudgmentEngine {
 
     private List<String> detectMissingContext(String low, List<SubStep> steps) {
         List<String> missing = new ArrayList<>();
-        if ((low.contains("send email") || low.contains("email")) && !low.contains("@") && !low.contains("kingdomofkate")) {
+        if ((low.contains("send email") || low.contains("email")) && !low.contains("@")) {
             missing.add("Recipient email address");
         }
         if ((low.contains("new app") || low.contains("build me an app")) && extractAppName(low).isEmpty()) {

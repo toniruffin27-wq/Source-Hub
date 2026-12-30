@@ -5,7 +5,7 @@ import java.util.List;
 import java.util.Locale;
 
 /**
- * SourceHub v2.2.1 conversation memory.
+ * SourceHub v2.3.0 conversation memory.
  * Live Call keeps a 30-message window, hydrates it from the persistent transcript,
  * preserves the turn that was spoken when Kate barges in, and syncs MemoryStore
  * facts into full-duplex turns. Pressing End writes a recap immediately.

@@ -1,4 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Source Hub</string>
+    <string name="default_display_name">Kate</string>
+    <string name="default_handle">KETIATEKIAH</string>
 </resources>

@@ -38,6 +38,7 @@ public final class LiveReasoningEngine {
 
     /** Zero-setup frontier cloud intelligence tier resolved live on Kate\'s Cloudflare Bridge. */
     public static final String DEFAULT_FRONTIER_MODEL = "source-frontier";
+    public static final String FRONTIER_DISPLAY_NAME = "Source Frontier (bridged)";
 
 
     public enum ProviderMode {
@@ -750,10 +751,10 @@ public final class LiveReasoningEngine {
             }
             reply.append(". ");
         } else {
-            reply.append("I'm running on the local on-device reasoner right now. ");
+            reply.append("No cloud or local model answered, so this is a scripted offline note. ");
         }
         reply.append("For full live frontier reasoning, add an OpenRouter, OpenAI, Anthropic, or Gemini key in Settings, or start Ollama in Termux.");
-        return reply.toString();
+        return "Offline note (template): " + reply;
     }
 
     public static JSONObject extractToolCallJson(String text) {
