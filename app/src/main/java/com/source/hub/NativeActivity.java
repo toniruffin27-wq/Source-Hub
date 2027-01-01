@@ -675,9 +675,54 @@ public class NativeActivity extends Activity {
         }
     }
 
+    private static final int REQ_SYSTEM_SPEECH = 4421;
+
+    /** v2.3.0: the voice model is not in the APK. Offer the download or the platform speech dialog. */
+    private void promptOfflineVoiceModel() {
+        new android.app.AlertDialog.Builder(this)
+                .setTitle("Offline voice model not downloaded")
+                .setMessage("Live Call needs the on-device Zipformer voice model (about 70 MB, SHA-256 verified). Download it now, or use the system speech dialog for one message.")
+                .setPositiveButton("Download model", (d, w) -> downloadAsrModelFromDialog())
+                .setNeutralButton("Use system speech", (d, w) -> startSystemSpeechFallback())
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void downloadAsrModelFromDialog() {
+        Toast.makeText(this, "Downloading offline voice model…", Toast.LENGTH_SHORT).show();
+        EcoNotify.notifyStatus(this, EcoNotify.ID_STATUS, "Source Hub voice model", "Download started.");
+        bg.submit(() -> {
+            final int[] lastPct = {-1};
+            final boolean ok = AsrModelDownloader.download(this, (pct, done, total) -> {
+                if (pct / 10 == lastPct[0] / 10 && pct != 100) return;
+                lastPct[0] = pct;
+                EcoNotify.notifyStatus(NativeActivity.this, EcoNotify.ID_STATUS, "Source Hub voice model", "Downloading… " + pct + "%");
+            });
+            runOnUiThread(() -> {
+                Toast.makeText(NativeActivity.this, ok ? "Offline voice model is ready." : "Offline voice model download failed. Check your connection and try again.", Toast.LENGTH_LONG).show();
+                EcoNotify.notifyStatus(NativeActivity.this, EcoNotify.ID_STATUS, "Source Hub voice model", ok ? "Offline voice model is ready." : "Offline voice model download failed.");
+            });
+        });
+    }
+
+    private void startSystemSpeechFallback() {
+        try {
+            Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+            i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+            i.putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Speak to Source Hub");
+            startActivityForResult(i, REQ_SYSTEM_SPEECH);
+        } catch (Exception e) {
+            Toast.makeText(this, "No system speech service is available. Download the offline voice model in Settings.", Toast.LENGTH_LONG).show();
+        }
+    }
+
     private void startLiveCall() {
         if (Build.VERSION.SDK_INT >= 23 && checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
             requestPermissions(new String[]{Manifest.permission.RECORD_AUDIO}, REQ_RECORD_AUDIO);
+            return;
+        }
+        if (OfflineAsr.engineBundled() && !HydrationManager.isHydrated(getFilesDir()) && !HydrationManager.hasBundledAssets(this)) {
+            promptOfflineVoiceModel();
             return;
         }
         voiceEngine.applyBotSettings(activeBotConfig);
@@ -2011,6 +2056,14 @@ public class NativeActivity extends Activity {
     @Override
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
+        if (requestCode == REQ_SYSTEM_SPEECH && resultCode == RESULT_OK && data != null) {
+            ArrayList<String> texts = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+            if (texts != null && !texts.isEmpty() && texts.get(0) != null && !texts.get(0).trim().isEmpty()) {
+                final String said = texts.get(0).trim();
+                runOnUiThread(() -> handlePrompt(said, true));
+            }
+            return;
+        }
         if (requestCode == REQ_PICK_ATTACHMENT && resultCode == RESULT_OK && data != null) {
             List<Uri> uris = new ArrayList<>();
             ClipData clip = data.getClipData();
@@ -3448,14 +3501,36 @@ public class NativeActivity extends Activity {
             }
             case "diagnostics": {
                 card.addView(LuxeUi.backHeader(this, theme, "Offline Speech & Diagnostics", v -> openSettingsSubPage("")));
-                String asrStatus = OfflineAsr.engineBundled()
-                        ? (HydrationManager.isHydrated(getFilesDir()) ? "READY (arm64-v8a sherpa-onnx Zipformer verified)" : "Hydrating Zipformer model...")
-                        : "Engine AAR bundled at CI build time";
+                final boolean modelReady = HydrationManager.isHydrated(getFilesDir());
                 TextView diagTv = LuxeUi.body(this, theme,
-                        "Offline Speech Engine: " + asrStatus + "\n"
+                        "Offline Speech Engine: " + AsrModelDownloader.statusLine(this) + "\n"
+                        + "Model source: GitHub release, SHA-256 pinned on demand\n"
                         + "Background Voice Continuity: LiveCallService Foreground Service\n"
                         + "Screenshot Policy: Unrestricted");
                 card.addView(diagTv);
+                final Button dlBtn = LuxeUi.goldButton(this, theme, modelReady ? "Offline Voice Model Ready" : "Download Offline Voice Model", !modelReady, null);
+                dlBtn.setOnClickListener(v -> {
+                    if (HydrationManager.isHydrated(getFilesDir())) return;
+                    dlBtn.setEnabled(false);
+                    diagTv.setText("Downloading offline voice model… 0%");
+                    EcoNotify.notifyStatus(this, EcoNotify.ID_STATUS, "Source Hub voice model", "Download started.");
+                    bg.submit(() -> {
+                        final int[] lastPct = {-1};
+                        final boolean ok = AsrModelDownloader.download(this, (pct, done, total) -> {
+                            if (pct / 5 == lastPct[0] / 5 && pct != 100) return;
+                            lastPct[0] = pct;
+                            runOnUiThread(() -> diagTv.setText("Downloading offline voice model… " + pct + "%"));
+                            EcoNotify.notifyStatus(NativeActivity.this, EcoNotify.ID_STATUS, "Source Hub voice model", "Downloading… " + pct + "%");
+                        });
+                        runOnUiThread(() -> {
+                            dlBtn.setEnabled(true);
+                            dlBtn.setText(ok ? "Offline Voice Model Ready" : "Download Offline Voice Model");
+                            diagTv.setText(ok ? "Offline Speech Engine: READY (on-device sherpa-onnx Zipformer verified)" : "Offline Speech Engine: download failed. Check your connection and try again.");
+                            EcoNotify.notifyStatus(NativeActivity.this, EcoNotify.ID_STATUS, "Source Hub voice model", ok ? "Offline voice model is ready." : "Offline voice model download failed.");
+                        });
+                    });
+                });
+                card.addView(dlBtn);
                 Button selfHealBtn = LuxeUi.goldButton(this, theme, "Run Self-Check & Repair", true, v -> {
                     List<String> acts = selfHealer.runSelfCheckAndRepair(getFilesDir());
                     diagTv.setText(String.join("\n", acts));

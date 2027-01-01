@@ -2,6 +2,13 @@ plugins {
     id "com.android.application"
 }
 
+// Shared Source ecosystem release key. Release builds must be signed; there is no debug-key fallback.
+def releaseKeystore = System.getenv("SIGNING_KEYSTORE")
+def releaseStorePassword = System.getenv("SIGNING_STORE_PASSWORD")
+def releaseKeyAlias = System.getenv("SIGNING_KEY_ALIAS")
+def releaseKeyPassword = System.getenv("SIGNING_KEY_PASSWORD")
+def hasReleaseSigning = [releaseKeystore, releaseStorePassword, releaseKeyAlias, releaseKeyPassword].every { it != null && !it.trim().isEmpty() }
+
 android {
     namespace "com.source.hub"
     compileSdk 34
@@ -18,16 +25,15 @@ android {
     }
 
     signingConfigs {
-        release {
-            def ksPath = System.getenv("SIGNING_KEYSTORE")
-            if (ksPath != null && !ksPath.isEmpty() && file(ksPath).exists()) {
-                storeFile file(ksPath)
-                storePassword System.getenv("SIGNING_STORE_PASSWORD") ?: "android"
-                keyAlias System.getenv("SIGNING_KEY_ALIAS") ?: "androiddebugkey"
-                keyPassword System.getenv("SIGNING_KEY_PASSWORD") ?: System.getenv("SIGNING_STORE_PASSWORD") ?: "android"
+        if (hasReleaseSigning) {
+            release {
+                storeFile file(releaseKeystore)
+                storePassword releaseStorePassword
+                keyAlias releaseKeyAlias
+                keyPassword releaseKeyPassword
+                v1SigningEnabled true
+                v2SigningEnabled true
             }
-            v1SigningEnabled true
-            v2SigningEnabled true
         }
     }
 
@@ -36,12 +42,7 @@ android {
             minifyEnabled false
             shrinkResources false
             proguardFiles getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro"
-            def ksPath = System.getenv("SIGNING_KEYSTORE")
-            if (ksPath != null && !ksPath.isEmpty() && file(ksPath).exists()) {
-                signingConfig signingConfigs.release
-            } else {
-                signingConfig signingConfigs.debug
-            }
+            if (hasReleaseSigning) signingConfig signingConfigs.release
         }
     }
 
@@ -61,6 +62,16 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+    }
+}
+
+// A release build must fail clearly when signing secrets are absent.
+gradle.taskGraph.whenReady { graph ->
+    def wantsRelease = graph.allTasks.any { task ->
+        task.project == project && task.name ==~ /(?i).*(assemble|bundle|package|sign).*release.*/
+    }
+    if (wantsRelease && !hasReleaseSigning) {
+        throw new GradleException("Release signing secrets are missing. Set SIGNING_KEYSTORE, SIGNING_STORE_PASSWORD, SIGNING_KEY_ALIAS and SIGNING_KEY_PASSWORD. See docs/release-signing.md.")
     }
 }
 

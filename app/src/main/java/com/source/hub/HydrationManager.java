@@ -14,8 +14,9 @@ import java.security.MessageDigest;
 import java.util.Locale;
 
 /**
- * Unpacks and SHA-256 verifies the bundled sherpa-onnx streaming Zipformer model from APK assets
- * into app-private filesDir on first launch (completely offline).
+ * Verifies the on-device sherpa-onnx streaming Zipformer model in app-private storage.
+ * v2.3.0: the model comes from the on-demand download (AsrModelDownloader). Older builds that
+ * still packed the model in APK assets are hydrated from assets on first launch.
  */
 public final class HydrationManager {
     private HydrationManager() {}
@@ -38,9 +39,19 @@ public final class HydrationManager {
         return true;
     }
 
+    public static boolean hasBundledAssets(Context ctx) {
+        if (ctx == null) return false;
+        try (InputStream mi = ctx.getAssets().open(AsrPhrases.MANIFEST_ASSET)) {
+            return mi.read() >= 0;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
     public static synchronized boolean hydrateBlocking(Context ctx) {
         File filesDir = ctx.getFilesDir();
         if (isHydrated(filesDir)) return true;
+        if (!hasBundledAssets(ctx)) return false;
         File destDir = modelDir(filesDir);
         destDir.mkdirs();
         AssetManager am = ctx.getAssets();

@@ -107,12 +107,14 @@ node tools/check-actions.mjs
 node tools/check-platform.mjs
 ```
 
-Offline ASR assets and the sherpa-onnx AAR come from `scripts/fetch-asr-model.sh` with pinned SHA-256
-checks. The CI workflow runs that step before the tests.
+The APK ships the sherpa-onnx engine only. CI runs `scripts/fetch-asr-model.sh --aar-only` to fetch the
+engine AAR with a pinned SHA-256 check. The streaming Zipformer voice model is not in the APK: download it
+once in Settings → Offline Speech & Diagnostics (about 70 MB, SHA-256 pinned, progress notification).
+Until then, voice input uses the system speech dialog.
 
-The release build is signed with CI secrets. Locally, if `SIGNING_KEYSTORE` is not set, `app/build.gradle`
-falls back to the debug signing key for a release build. That fallback is for testing only, not a signed
-release. CI requires `SIGNING_KEYSTORE_B64` and fails if it is missing.
+Release builds require all four signing values (`SIGNING_KEYSTORE`, `SIGNING_STORE_PASSWORD`,
+`SIGNING_KEY_ALIAS`, `SIGNING_KEY_PASSWORD`). There is no debug-key fallback: a release build fails with
+a clear message when the values are missing. CI decodes `SIGNING_KEYSTORE_B64` and fails if it is missing.
 
 ## Privacy and permissions
 

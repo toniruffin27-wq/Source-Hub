@@ -41,6 +41,12 @@ if [ "$GOT_AAR" != "$AAR_SHA" ]; then
   exit 1
 fi
 
+# v2.3.0: the APK keeps only the sherpa-onnx engine. The Zipformer model is downloaded on demand by the app.
+if [ "${1:-}" = "--aar-only" ]; then
+  echo "sherpa-onnx AAR verified; model is downloaded on demand in the app."
+  exit 0
+fi
+
 TAR="$TMP/model.tar.bz2"
 if [ -n "${ASR_MODEL_TAR:-}" ] && [ -f "${ASR_MODEL_TAR}" ]; then
   cp "${ASR_MODEL_TAR}" "$TAR"

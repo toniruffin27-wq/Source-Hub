@@ -15,8 +15,9 @@ import com.k2fsa.sherpa.onnx.OnlineTransducerModelConfig;
 import java.io.File;
 
 /**
- * Bundled arm64-v8a sherpa-onnx 2.0.4 streaming Zipformer offline speech recognizer.
- * Feeds 16 kHz mono PCM and emits live word-by-word partial & final transcripts with zero Google dependencies.
+ * arm64-v8a sherpa-onnx 2.0.4 streaming Zipformer offline speech recognizer.
+ * v2.3.0: the engine ships in the APK; the model is downloaded on demand.
+ * Feeds 16 kHz mono PCM and emits live word-by-word partial & final transcripts.
  */
 public final class OfflineAsr {
     private static volatile OnlineRecognizer recognizer;
@@ -40,8 +41,8 @@ public final class OfflineAsr {
     public static synchronized boolean load(Context ctx) {
         if (recognizer != null) return true;
         try {
-            if (!HydrationManager.hydrateBlocking(ctx.getApplicationContext())) {
-                loadError = "Bundled Zipformer model failed SHA-256 verification.";
+            if (!HydrationManager.isHydrated(ctx.getFilesDir()) && !HydrationManager.hydrateBlocking(ctx.getApplicationContext())) {
+                loadError = "Offline voice model is not downloaded. Open Settings > Offline Speech & Diagnostics to download it.";
                 return false;
             }
             File d = HydrationManager.modelDir(ctx.getFilesDir());

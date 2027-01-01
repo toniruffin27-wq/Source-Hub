@@ -88,7 +88,7 @@ public final class SelfHealingEngine {
         if (low.contains("asr") || low.contains("zipformer") || low.contains("sherpa")) {
             return new Diagnosis(repo,
                     "Offline sherpa-onnx Zipformer asset or hydration error.",
-                    "Re-run fetch-asr-model.sh with SHA-256 verification and re-hydrate model assets.",
+                    "Download the on-demand voice model again from Settings > Offline Speech & Diagnostics (SHA-256 pinned).",
                     true);
         }
         return new Diagnosis(repo,
@@ -114,7 +114,7 @@ public final class SelfHealingEngine {
             actions.add("Recreated missing private hub directory.");
         }
         if (!HydrationManager.isHydrated(filesDir)) {
-            actions.add("Flagged offline Zipformer ASR model for immediate re-hydration.");
+            actions.add("Flagged offline Zipformer voice model: download it in Settings > Offline Speech & Diagnostics.");
         }
         if (actions.isEmpty()) {
             actions.add("Self-check healthy: private storage, memory, vault, and thread stores intact.");

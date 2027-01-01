@@ -401,7 +401,7 @@ public final class VoiceEngine {
         if (listener != null) listener.onState("Loading offline Zipformer ASR...");
         if (!OfflineAsr.load(ctx)) {
             running.set(false);
-            if (listener != null) listener.onError("Offline ASR not ready: " + OfflineAsr.lastError());
+            if (listener != null) listener.onError(OfflineAsr.lastError().isEmpty() ? "Offline voice model is not downloaded. Open Settings > Offline Speech & Diagnostics to download it." : OfflineAsr.lastError());
             return;
         }
 
