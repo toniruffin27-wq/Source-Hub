@@ -170,6 +170,8 @@ jobs:
 
           > **Direct 1-Tap APK Install:** [Download ${FILE}]($DL_URL) — open on your Samsung Galaxy Tab S11 to install directly over your existing SourceHub app (same unified signing cert \`74e8ddb4...\`).
 
+          > **Manual:** [Source Apps manual](https://github.com/toniruffin27-wq/Source-Hub/blob/main/SOURCE-APPS-MANUAL.md) · [Download the PDF manual](https://github.com/toniruffin27-wq/Source-Hub/releases/download/${TAG}/SOURCE-APPS-MANUAL.pdf) — what each app can do and how to build, test, sign, and install each app by hand.
+
           ### What's New in SourceHub v${{ steps.apk.outputs.version }} (vc${{ steps.apk.outputs.code }})
           - **v2.3.0 Smaller APK, on-demand voice model:** the 70 MB Zipformer speech model is no longer inside the APK. Settings > Offline Speech & Diagnostics downloads it once (SHA-256 pinned, progress notification). Until then, voice input falls back to the system speech dialog. Release builds no longer fall back to a debug key.
           - **v2.2.1 Live Call memory:** 30-message Live Call window, persistent transcript hydration, barge-in turn preservation, and MemoryStore synced into full-duplex. Asking Eve to edit or upgrade an app during Live Call keeps running after barge-in or End. Pressing End writes a post-call recap immediately. Eve posts the Release and direct APK install link in chat only after GitHub Actions CI is green and the live APK asset is verified. If you say shutdown when done, the call ends after that verified link is posted.

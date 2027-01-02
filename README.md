@@ -18,6 +18,10 @@ builds, and lint passes with 0 errors and 141 warnings. **UNTESTED on physical t
 The full screen-by-screen guide is in [MANUAL.md](MANUAL.md). It covers the classic native screens and
 the legacy **Web desk** behind the button of that name.
 
+The shared manual for the four Source apps is [SOURCE-APPS-MANUAL.md](SOURCE-APPS-MANUAL.md). It covers what
+each app can do and how to build, test, sign, and install each app by hand. A PDF copy is attached to the
+[latest release](../../releases/latest).
+
 ## What it does
 
 The native app has these main pages:
