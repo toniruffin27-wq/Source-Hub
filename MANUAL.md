@@ -17,6 +17,14 @@ A thin matte gold band sits at the top. The pages are champagne and light peach 
 
 The line under the title shows elapsed time and byte counts while a real request is running, then the result. A result is real only when that line shows an HTTP code, a saved file, or the system app that opened. The app does not mark work done by itself.
 
+## Copy text and Plan Mode
+
+- Tap **Copy** or **Share** under any chat message.
+- Long-press text in chat or on any information card to select and copy it.
+- Tap **•••** in the chat top bar for **Copy full conversation**, **Copy last reply**, **Share full conversation**, **Find in conversation**, and **Plan Mode**.
+- In the message box, type `/copy`, `/copy 2`, `/export`, `/find words`, `/plan`, `/plan task`, or `/help`.
+- **Plan Mode** asks the model for a plan only. It does not run tools or change anything. A bar in the chat shows when it is on; tap **Turn off** or type `/plan off` to leave it.
+
 ## Eve
 
 Eve sends your text to the model already running on this tablet at `http://127.0.0.1:11434/api/chat`. Termux and the model are not changed by this app. The default model name is `tinyllama`. Change it in Settings if you pulled a different model, then tap **Save settings**.

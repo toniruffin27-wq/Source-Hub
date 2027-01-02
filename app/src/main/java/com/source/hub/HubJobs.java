@@ -134,7 +134,7 @@ public final class HubJobs {
                 result = "HTTP " + net.code + " " + clip(net.ok ? net.text : net.error + " " + net.text);
                 status = net.ok ? "done" : "stuck";
             } else if ("github".equals(kind)) {
-                String token = HubStore.vaultGet(context, "github-token");
+                String token = EcoIssueReporter.storedToken(context);
                 HubStore.Net net = HubStore.github("GET", payload, token, "");
                 bytes = net.bytes;
                 result = "HTTP " + net.code + " " + clip(net.ok ? net.text : net.error + " " + net.text);

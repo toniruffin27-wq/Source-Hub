@@ -4,6 +4,7 @@ import android.Manifest;
 import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
@@ -114,6 +115,8 @@ public class NativeActivity extends Activity {
     private LinearLayout pinOverlay;
     private int currentPage = 0;
     private boolean fullScreenFocus = false;
+    private boolean planMode = false;
+    private LinearLayout planModeBar;
 
     // Core engines
     private final ExecutorService bg = Executors.newCachedThreadPool();
@@ -199,6 +202,7 @@ public class NativeActivity extends Activity {
         activeBotId = prefs.getString("active_bot_id", "eve");
         activeMode = prefs.getString("mode", "Assistant");
         activeOllamaModel = prefs.getString("ollama_model", "llama3.2");
+        planMode = prefs.getBoolean("plan_mode", false);
 
         File dir = HubStore.hubDir(this);
         botVoiceSettings = new BotVoiceSettings(dir);
@@ -211,6 +215,7 @@ public class NativeActivity extends Activity {
         threadStore = new CrossBotThreadStore(dir);
         executiveJudgment = new ExecutiveJudgmentEngine(autoReview, memoryStore);
         liveReasoning = new LiveReasoningEngine(executiveJudgment, memoryStore, threadStore);
+        liveReasoning.setPlanMode(planMode);
         liveReasoning.hydrateFromTranscript(transcriptStore.list(activeThreadId));
         agentEngine = new AgentEngine();
         selfHealer = new SelfHealingEngine();
@@ -691,7 +696,7 @@ public class NativeActivity extends Activity {
         // 8. Far Right: More / Menu (•••)
         TextView moreBtn = LuxeUi.iconCircleButton(this, theme, "•••", 40,
                 LuxeUi.translucentSurface(theme, 200, 195), theme.textPrimary, theme.accentGold,
-                v -> showPerBotSettingsDialog());
+                v -> showChatActionsDialog());
         moreBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12f);
         LinearLayout.LayoutParams moreLp = new LinearLayout.LayoutParams(LuxeUi.dp(this, 40), LuxeUi.dp(this, 40));
         moreLp.leftMargin = LuxeUi.dp(this, 6);
@@ -1161,6 +1166,137 @@ public class NativeActivity extends Activity {
                 .show();
     }
 
+    // ==================== FREE COPY, SHARE, FIND & PLAN TOOLS ====================
+    private void showChatActionsDialog() {
+        String[] actions = {
+                "Copy full conversation",
+                "Copy last reply",
+                "Share full conversation",
+                "Find in conversation",
+                planMode ? "Plan Mode: ON (tap to turn off)" : "Plan Mode: OFF (tap to turn on)",
+                "Per-bot settings"
+        };
+        new AlertDialog.Builder(this)
+                .setTitle(activeBotConfig.displayName + " Chat Actions")
+                .setItems(actions, (d, which) -> {
+                    switch (which) {
+                        case 0: copyFullConversation(); break;
+                        case 1: copyLastReply(); break;
+                        case 2: shareFullConversation(); break;
+                        case 3: findInConversation(); break;
+                        case 4: setPlanMode(!planMode, true); break;
+                        case 5: showPerBotSettingsDialog(); break;
+                    }
+                })
+                .show();
+    }
+
+    private void copyToClipboard(String label, String text) {
+        if (text == null || text.trim().isEmpty()) {
+            Toast.makeText(this, "Nothing to copy yet", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        ClipboardManager cm = (ClipboardManager) getSystemService(CLIPBOARD_SERVICE);
+        if (cm == null) {
+            Toast.makeText(this, "Clipboard is not available", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        cm.setPrimaryClip(ClipData.newPlainText(label == null ? "SourceHub" : label, text));
+        Toast.makeText(this, "Copied to clipboard", Toast.LENGTH_SHORT).show();
+    }
+
+    private void shareText(String title, String text) {
+        if (text == null || text.trim().isEmpty()) {
+            Toast.makeText(this, "Nothing to share yet", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        try {
+            Intent send = new Intent(Intent.ACTION_SEND);
+            send.setType("text/plain");
+            send.putExtra(Intent.EXTRA_SUBJECT, title == null ? "SourceHub" : title);
+            send.putExtra(Intent.EXTRA_TEXT, text);
+            startActivity(Intent.createChooser(send, title == null ? "Share text" : title));
+        } catch (Exception e) {
+            Toast.makeText(this, "Share note: " + e.getMessage(), Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void copyLastReply() {
+        ChatTranscriptStore.ChatMessage m = ChatTextTools.nthLatestReply(transcriptStore.list(activeThreadId), 1);
+        if (m == null) {
+            Toast.makeText(this, "No reply to copy yet", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        copyToClipboard("SourceHub reply", m.text);
+    }
+
+    private void copyFullConversation() {
+        String text = ChatTextTools.formatTranscript(transcriptStore.list(activeThreadId));
+        if (text.isEmpty()) {
+            Toast.makeText(this, "Nothing to copy yet", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        copyToClipboard("SourceHub conversation", text);
+    }
+
+    private void shareFullConversation() {
+        String text = ChatTextTools.formatTranscript(transcriptStore.list(activeThreadId));
+        if (text.isEmpty()) {
+            Toast.makeText(this, "Nothing to share yet", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        shareText("Share conversation", text);
+    }
+
+    private void findInConversation() {
+        EditText query = LuxeUi.field(this, theme, "Words to find");
+        new AlertDialog.Builder(this)
+                .setTitle("Find in conversation")
+                .setView(query)
+                .setPositiveButton("Find", (d, w) -> showFindResults(query.getText() == null ? "" : query.getText().toString()))
+                .setNegativeButton("Cancel", null)
+                .show();
+    }
+
+    private void showFindResults(String query) {
+        List<ChatTranscriptStore.ChatMessage> hits = ChatTextTools.search(transcriptStore.list(activeThreadId), query);
+        if (hits.isEmpty()) {
+            Toast.makeText(this, "No matches found", Toast.LENGTH_SHORT).show();
+            return;
+        }
+        StringBuilder sb = new StringBuilder();
+        for (int i = 0; i < Math.min(20, hits.size()); i++) {
+            ChatTranscriptStore.ChatMessage m = hits.get(i);
+            String who = m.senderLabel.trim().isEmpty() ? (m.fromUser ? "Kate" : "Assistant") : m.senderLabel.trim();
+            String text = m.text.length() > 500 ? m.text.substring(0, 500) + "..." : m.text;
+            sb.append(who).append(":\n").append(text).append("\n\n");
+        }
+        final String matches = sb.toString().trim();
+        new AlertDialog.Builder(this)
+                .setTitle(hits.size() + (hits.size() == 1 ? " match" : " matches"))
+                .setView(LuxeUi.body(this, theme, matches))
+                .setPositiveButton("Copy matches", (d, w) -> copyToClipboard("SourceHub matches", matches))
+                .setNegativeButton("Close", null)
+                .show();
+    }
+
+    private void setPlanMode(boolean on, boolean announce) {
+        planMode = on;
+        prefs.edit().putBoolean("plan_mode", on).apply();
+        if (liveReasoning != null) liveReasoning.setPlanMode(on);
+        syncPlanModeBar();
+        if (announce) {
+            String status = on ? ChatTextTools.planModeOnNotice() : ChatTextTools.planModeOffNotice();
+            transcriptStore.append(activeThreadId, false, activeBotConfig.displayName, status, "", Collections.emptyList(), "plan-mode");
+            renderChatTranscriptFromStore();
+            Toast.makeText(this, on ? "Plan Mode ON" : "Plan Mode OFF", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    private void syncPlanModeBar() {
+        if (planModeBar != null) planModeBar.setVisibility(planMode ? View.VISIBLE : View.GONE);
+    }
+
     private void openDrawer() {
         if (drawerScrim != null) drawerScrim.setVisibility(View.VISIBLE);
     }
@@ -1493,8 +1629,10 @@ public class NativeActivity extends Activity {
         });
         Button dayNightBtn = LuxeUi.goldButton(this, theme, theme.night ? "Day Mode" : "Night Mode", false, v -> setNightMode(!theme.night));
         root.addView(LuxeUi.buttonRow(this, cloudBtn, dayNightBtn));
+        Button planBtn = LuxeUi.goldButton(this, theme, "Plan Mode: " + (planMode ? "ON" : "OFF"), planMode, v -> setPlanMode(!planMode, true));
+        root.addView(LuxeUi.buttonRow(this, traceToggle, planBtn));
         Button brainBtn = LuxeUi.goldButton(this, theme, "Open Reasoning Brain & API Keys", false, v -> showPage(1));
-        root.addView(LuxeUi.buttonRow(this, traceToggle, brainBtn));
+        root.addView(brainBtn);
 
         scroll.addView(root);
         new AlertDialog.Builder(this)
@@ -1642,6 +1780,25 @@ public class NativeActivity extends Activity {
         liveActivityBar.addView(stopJobBtn);
         shell.addView(liveActivityBar);
 
+        // Free Plan Mode bar: plans only, no tools or changes run.
+        planModeBar = new LinearLayout(this);
+        planModeBar.setOrientation(LinearLayout.HORIZONTAL);
+        planModeBar.setGravity(Gravity.CENTER_VERTICAL);
+        planModeBar.setBackground(LuxeUi.pillBg(this, theme, false));
+        planModeBar.setPadding(LuxeUi.dp(this, 12), LuxeUi.dp(this, 6), LuxeUi.dp(this, 8), LuxeUi.dp(this, 6));
+        TextView planModeLabel = new TextView(this);
+        planModeLabel.setText("Plan Mode is ON — plans only, no tools or changes");
+        planModeLabel.setTextColor(theme.textPrimary);
+        planModeLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        planModeLabel.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
+        planModeBar.addView(planModeLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        planModeBar.addView(LuxeUi.actionChip(this, theme, "Turn off", v -> setPlanMode(false, true)));
+        LinearLayout.LayoutParams planLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        planLp.setMargins(LuxeUi.dp(this, 12), 0, LuxeUi.dp(this, 12), LuxeUi.dp(this, 6));
+        shell.addView(planModeBar, planLp);
+        syncPlanModeBar();
+
         // Attachment preview chips strip right above the bottom composer
         HorizontalScrollView attScroll = new HorizontalScrollView(this);
         attachmentPreviewRow = new LinearLayout(this);
@@ -1776,6 +1933,7 @@ public class NativeActivity extends Activity {
             tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15.5f);
             tv.setTypeface(Typeface.create("sans-serif", Typeface.NORMAL));
             tv.setLineSpacing(LuxeUi.dp(this, 2), 1.12f);
+            tv.setTextIsSelectable(true);
             bubble.addView(tv);
 
             if (!msg.attachmentLabels.isEmpty()) {
@@ -1794,6 +1952,16 @@ public class NativeActivity extends Activity {
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             bLp.leftMargin = LuxeUi.dp(this, 56);
             row.addView(bubble, bLp);
+
+            LinearLayout userActions = new LinearLayout(this);
+            userActions.setOrientation(LinearLayout.HORIZONTAL);
+            userActions.setGravity(Gravity.END);
+            userActions.addView(LuxeUi.actionChip(this, theme, "Copy", v -> copyToClipboard("SourceHub message", msg.text)));
+            userActions.addView(LuxeUi.actionChip(this, theme, "Share", v -> shareText("Share message", msg.text)));
+            LinearLayout.LayoutParams uaLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            uaLp.topMargin = LuxeUi.dp(this, 4);
+            row.addView(userActions, uaLp);
         } else {
             // Clean, airy, unboxed/subtle-surface assistant reply (16sp transcript typography)
             LinearLayout block = new LinearLayout(this);
@@ -1817,6 +1985,7 @@ public class NativeActivity extends Activity {
             tv.setLineSpacing(LuxeUi.dp(this, 3), 1.18f);
             tv.setAutoLinkMask(Linkify.WEB_URLS);
             tv.setLinkTextColor(theme.accentGold);
+            tv.setTextIsSelectable(true);
             block.addView(tv);
 
             // Inline clickable link chips
@@ -1878,6 +2047,16 @@ public class NativeActivity extends Activity {
                 tr.setPadding(0, LuxeUi.dp(this, 8), 0, 0);
                 block.addView(tr);
             }
+
+            LinearLayout assistantActions = new LinearLayout(this);
+            assistantActions.setOrientation(LinearLayout.HORIZONTAL);
+            assistantActions.setGravity(Gravity.START);
+            assistantActions.addView(LuxeUi.actionChip(this, theme, "Copy", v -> copyToClipboard("SourceHub reply", msg.text)));
+            assistantActions.addView(LuxeUi.actionChip(this, theme, "Share", v -> shareText("Share reply", msg.text)));
+            LinearLayout.LayoutParams aaLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            aaLp.topMargin = LuxeUi.dp(this, 8);
+            block.addView(assistantActions, aaLp);
 
             LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
@@ -2207,6 +2386,66 @@ public class NativeActivity extends Activity {
         if (text == null || text.trim().isEmpty()) return;
         String low = text.trim().toLowerCase(Locale.US);
 
+        // Free local slash commands: copy, export, find, plan, help.
+        if (low.startsWith("/")) {
+            ChatTextTools.LocalCommand cmd = ChatTextTools.parseSlash(text);
+            if (cmd != null) {
+                switch (cmd.name) {
+                    case "copy": {
+                        int n = 1;
+                        if (!cmd.arg.isEmpty()) {
+                            try { n = Integer.parseInt(cmd.arg.trim()); } catch (Exception e) { n = -1; }
+                        }
+                        if (n < 1) {
+                            Toast.makeText(this, "Use /copy or /copy 2", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        ChatTranscriptStore.ChatMessage reply = ChatTextTools.nthLatestReply(transcriptStore.list(activeThreadId), n);
+                        if (reply == null) {
+                            Toast.makeText(this, "No reply to copy yet", Toast.LENGTH_SHORT).show();
+                            return;
+                        }
+                        copyToClipboard("SourceHub reply", reply.text);
+                        return;
+                    }
+                    case "export":
+                        copyFullConversation();
+                        return;
+                    case "find":
+                        if (cmd.arg.isEmpty()) findInConversation(); else showFindResults(cmd.arg);
+                        return;
+                    case "help":
+                        new AlertDialog.Builder(this)
+                                .setTitle("Chat commands")
+                                .setView(LuxeUi.body(this, theme, ChatTextTools.helpText()))
+                                .setPositiveButton("Close", null)
+                                .show();
+                        return;
+                    case "plan": {
+                        String arg = cmd.arg.trim();
+                        if (arg.isEmpty()) {
+                            setPlanMode(!planMode, true);
+                            return;
+                        }
+                        if ("off".equalsIgnoreCase(arg) || "stop".equalsIgnoreCase(arg) || "exit".equalsIgnoreCase(arg)) {
+                            setPlanMode(false, true);
+                            return;
+                        }
+                        if ("on".equalsIgnoreCase(arg)) {
+                            setPlanMode(true, true);
+                            return;
+                        }
+                        setPlanMode(true, false);
+                        text = arg;
+                        low = arg.toLowerCase(Locale.US);
+                        break;
+                    }
+                }
+            }
+        }
+
+        final String promptText = text.trim();
+
         if (low.equals("stop") || low.equals("stop everything") || low.equals("cancel all cloud jobs")) {
             stopEverythingRequestedByKate();
             return;
@@ -2222,7 +2461,7 @@ public class NativeActivity extends Activity {
             return;
         }
 
-        if (SafetyFilter.isBlocked(text)) {
+        if (SafetyFilter.isBlocked(promptText)) {
             String ref = SafetyFilter.refusalMessage();
             transcriptStore.append(activeThreadId, false, activeBotConfig.displayName, ref, "", Collections.emptyList(), "");
             renderChatTranscriptFromStore();
@@ -2240,6 +2479,8 @@ public class NativeActivity extends Activity {
             return;
         }
 
+        final boolean planTurn = planMode;
+        liveReasoning.setPlanMode(planTurn);
         List<LiveReasoningEngine.ChatAttachment> attachedNow = new ArrayList<>(pendingAttachments);
         pendingAttachments.clear();
         renderAttachmentPreviews();
@@ -2252,12 +2493,12 @@ public class NativeActivity extends Activity {
         }
 
         transcriptStore.append(activeThreadId, true, fromKateVoice ? "Kate (Voice)" : "Kate",
-                text.trim(), userImageUri, attLabels, "");
-        threadStore.appendMessage(EcosystemPins.SOURCEHUB, fromKateVoice ? "voice" : "user", text.trim());
+                promptText, userImageUri, attLabels, "");
+        threadStore.appendMessage(EcosystemPins.SOURCEHUB, fromKateVoice ? "voice" : "user", promptText);
         renderChatTranscriptFromStore();
-        if (liveCallRunning() && ConversationMemory.isDurableAppTask("", text)) {
+        if (!planTurn && liveCallRunning() && ConversationMemory.isDurableAppTask("", promptText)) {
             try {
-                scheduleVerifiedAppFollowThrough("ecosystem_app_pipeline", new JSONObject().put("request", text.trim()), text.trim());
+                scheduleVerifiedAppFollowThrough("ecosystem_app_pipeline", new JSONObject().put("request", promptText), promptText);
             } catch (Exception ignored) {}
         }
 
@@ -2276,12 +2517,12 @@ public class NativeActivity extends Activity {
                     activeBotConfig.displayName);
 
             // Primary Studio Voice Turn via /ai/voice-turn with v2.1.5 live web search & inline web image fetching
-            String cleanText = text.trim();
+            String cleanText = promptText;
             String liveVideoPrompt = LiveReasoningEngine.extractVideoPrompt(cleanText);
             String liveImageQuery = liveVideoPrompt.isEmpty() ? WebSearchAndImageClient.extractImageQuery(cleanText) : "";
             String liveWebQuery = (liveVideoPrompt.isEmpty() && liveImageQuery.isEmpty())
                     ? WebSearchAndImageClient.extractWebSearchQuery(cleanText) : "";
-            if (fromKateVoice && liveVideoPrompt.isEmpty() && attachedNow.isEmpty() && cfg.hasCloudBridge()
+            if (!planTurn && fromKateVoice && liveVideoPrompt.isEmpty() && attachedNow.isEmpty() && cfg.hasCloudBridge()
                     && (cfg.mode == LiveReasoningEngine.ProviderMode.AUTO || cfg.mode == LiveReasoningEngine.ProviderMode.CLOUD_FRONTIER)) {
                 String liveInlineImageUrl = "";
                 String voicePromptToSend = cleanText;
@@ -2372,9 +2613,12 @@ public class NativeActivity extends Activity {
             }
 
             final boolean[] firstChunk = {true};
+            LiveReasoningEngine.ToolExecutor promptToolExecutor = planTurn
+                    ? (toolName, args) -> "Plan Mode is ON. No tool ran: " + toolName + ". Keep this step in the plan."
+                    : this::executeReasoningTool;
             LiveReasoningEngine.ReasoningResult result = liveReasoning.reasonAndRespond(
-                    text.trim(), fromKateVoice, cfg, ctxSnap, attachedNow,
-                    this::executeReasoningTool,
+                    promptText, fromKateVoice, cfg, ctxSnap, attachedNow,
+                    promptToolExecutor,
                     new LiveReasoningEngine.ReasoningCallback() {
                         @Override public void onProviderSelected(String providerLabel, String modelLabel) {
                             runOnUiThread(() -> {
@@ -2397,7 +2641,7 @@ public class NativeActivity extends Activity {
 
             runOnUiThread(() -> {
                 if (result.judgment != null && result.judgment.requiresSpokenConfirmation) {
-                    pendingConsequentialRequest = text.trim();
+                    pendingConsequentialRequest = promptText;
                     pendingConsequentialFromVoice = fromKateVoice;
                     if (confirmationBar != null && confirmationPromptView != null) {
                         confirmationPromptView.setText(result.judgment.spokenConfirmationPrompt);
@@ -3089,8 +3333,8 @@ public class NativeActivity extends Activity {
         header.addView(LuxeUi.heading(this, theme, "Issue & Health"));
         EcosystemProtocol.IssueQueue queue = EcoIssueReporter.loadQueue(this);
         String tokenState = getGitHubToken().isEmpty()
-                ? "Save a GitHub PAT in Memory & Vault (label GitHub) to sync with GitHub Issues."
-                : "GitHub PAT ready. Refreshes every 60 seconds while this page is open.";
+                ? "No GitHub token yet. Save one in Memory & Vault (label GitHub) or in Great Source AI / SourceBots; Source Hub links to it automatically."
+                : "GitHub access ready (saved here or auto-linked from a Source app). Refreshes every 60 seconds while this page is open.";
         header.addView(LuxeUi.body(this, theme,
                 "Unread: " + queue.unreadCount() + " • Events: " + queue.entries().size()
                         + " • Pending outbox: " + EcoIssueReporter.pendingOutboxCount(this) + "\n" + tokenState));
@@ -3645,7 +3889,7 @@ public class NativeActivity extends Activity {
     }
 
     private String formatVault(List<VaultStore.VaultEntry> items) {
-        if (items.isEmpty()) return "Connected automatically via SourceHub Cloud Bridge (no pasting needed). Optional custom keys can still be saved here.";
+        if (items.isEmpty()) return "Connected automatically via SourceHub Cloud Bridge (no pasting needed). A GitHub token saved in Great Source AI or SourceBots is linked automatically. Optional custom keys can still be saved here.";
         StringBuilder sb = new StringBuilder();
         for (VaultStore.VaultEntry e : items) sb.append(e.redactedDisplay()).append("\n");
         return sb.toString().trim();
@@ -3655,7 +3899,8 @@ public class NativeActivity extends Activity {
         String keystoreToken = HubStore.vaultGet(this, "github-token");
         if (keystoreToken != null && !keystoreToken.trim().isEmpty()) return keystoreToken.trim();
         VaultStore.VaultEntry e = vaultStore.find("secret", "GitHub");
-        return e == null ? "" : e.secretValue;
+        if (e != null && e.secretValue != null && !e.secretValue.trim().isEmpty()) return e.secretValue.trim();
+        return EcosystemTokens.githubTokenFromPeers(this);
     }
 
     private void maybeRequestNotificationPermission() {

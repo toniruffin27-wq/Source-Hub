@@ -32,7 +32,14 @@ public final class EcoIssueReporter {
     }
 
     public static String storedToken(Context context) {
-        return context == null ? "" : HubStore.vaultGet(context, "github-token");
+        if (context == null) return "";
+        String own = HubStore.vaultGet(context, "github-token");
+        if (own != null && !own.trim().isEmpty()) return own.trim();
+        try {
+            VaultStore.VaultEntry e = new VaultStore(HubStore.hubDir(context), null).find("secret", "GitHub");
+            if (e != null && e.secretValue != null && !e.secretValue.trim().isEmpty()) return e.secretValue.trim();
+        } catch (Throwable ignored) {}
+        return EcosystemTokens.githubTokenFromPeers(context);
     }
 
     /**

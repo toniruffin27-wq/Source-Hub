@@ -345,6 +345,7 @@ public final class LiveReasoningEngine {
     private final CrossBotThreadStore threadStore;
     private final Transport transport;
     private final List<Turn> history = new ArrayList<>();
+    private boolean planMode = false;
     private final AtomicBoolean cancelled = new AtomicBoolean(false);
     private final AtomicReference<HttpURLConnection> activeConnection = new AtomicReference<>(null);
 
@@ -362,6 +363,15 @@ public final class LiveReasoningEngine {
         this.memoryStore = memoryStore;
         this.threadStore = threadStore;
         this.transport = customTransport != null ? customTransport : new HttpTransport(activeConnection);
+    }
+
+    /** Free Plan Mode: the model writes a plan and no tools are run. */
+    public void setPlanMode(boolean on) {
+        this.planMode = on;
+    }
+
+    public boolean isPlanMode() {
+        return planMode;
     }
 
     public void cancelActiveStream() {
@@ -441,7 +451,7 @@ public final class LiveReasoningEngine {
                     extractLinks(analysis.summary), "", false);
         }
 
-        if (analysis.posture == ExecutiveJudgmentEngine.ActionPosture.CONFIRM_SPOKEN_ONCE) {
+        if (!planMode && analysis.posture == ExecutiveJudgmentEngine.ActionPosture.CONFIRM_SPOKEN_ONCE) {
             emitWholeReply(analysis.spokenConfirmationPrompt, callback);
             return new ReasoningResult(analysis.spokenConfirmationPrompt, "JUDGMENT_CONFIRM", "executive-judgment",
                     toolObservations, analysis, trace.toString(),
@@ -449,7 +459,7 @@ public final class LiveReasoningEngine {
         }
 
         String inlineImageUrl = "";
-        String videoPrompt = extractVideoPrompt(cleanInput);
+        String videoPrompt = planMode ? "" : extractVideoPrompt(cleanInput);
         if (!videoPrompt.isEmpty() && toolExecutor != null) {
             try {
                 String vidResult = toolExecutor.executeTool("generate_video", new JSONObject().put("prompt", videoPrompt).put("request", cleanInput));
@@ -461,7 +471,7 @@ public final class LiveReasoningEngine {
             } catch (Exception ignored) {}
         }
 
-        String imageQuery = videoPrompt.isEmpty() ? extractImageQuery(cleanInput) : "";
+        String imageQuery = !planMode && videoPrompt.isEmpty() ? extractImageQuery(cleanInput) : "";
         if (!imageQuery.isEmpty()) {
             try {
                 String imgResult = "";
@@ -517,7 +527,7 @@ public final class LiveReasoningEngine {
             if (cancelled.get()) break;
 
             JSONObject toolCall = extractToolCallJson(finalReply);
-            if (toolCall != null && toolExecutor != null && step < MAX_REACT_STEPS - 1) {
+            if (!planMode && toolCall != null && toolExecutor != null && step < MAX_REACT_STEPS - 1) {
                 String toolName = toolCall.optString("tool", "").trim();
                 JSONObject args = toolCall.optJSONObject("args");
                 if (args == null) args = new JSONObject();
@@ -645,6 +655,7 @@ public final class LiveReasoningEngine {
         sb.append("- Reply language: ").append(langName).append(" (").append(cfg.languageTag).append(").\n");
         if (cfg.thinkMode) sb.append("- Think Mode is ON: carefully reason step-by-step about tradeoffs, edge cases, and verification before answering.\n");
         if (cfg.deepSearch) sb.append("- DeepSearch is ON: synthesize live web search findings with clickable source links.\n");
+        if (planMode) sb.append("- PLAN MODE IS ON: research and reply with a clear implementation plan only. List steps, files or settings involved, risks, and how to verify the result. Do not call tools, edit files, push code, send messages, buy anything, or change settings. End by asking Kate to approve the plan or turn Plan Mode off.\n");
         sb.append("- If you need to invoke a SourceHub tool before answering, reply with ONLY JSON: ")
           .append("{\"tool_call\":{\"tool\":\"<name>\",\"args\":{...}}}.\n");
         sb.append("- Available tools: self_heal_repo, ecosystem_app_pipeline, create_new_app, build_order_plan, ")
@@ -714,7 +725,7 @@ public final class LiveReasoningEngine {
                                               List<String> toolObservations,
                                               String inlineImageUrl,
                                               Config cfg) {
-        if (toolExecutor != null && !analysis.subSteps.isEmpty()) {
+        if (!planMode && toolExecutor != null && !analysis.subSteps.isEmpty()) {
             for (ExecutiveJudgmentEngine.SubStep step : analysis.subSteps) {
                 if (!"live_reasoning".equals(step.toolHint) && !"generate_image".equals(step.toolHint)) {
                     try {

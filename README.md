@@ -28,7 +28,7 @@ The native app has these main pages:
 
 | Page | What it does |
 |---|---|
-| Chat & Live Call | Chat with Eve, SEVZ, SourceBots or Great Source AI. Attach files and pictures, use the live call bar, mute, switch bots, keep call audio in the background, and reopen saved chats. |
+| Chat & Live Call | Chat with Eve, SEVZ, SourceBots or Great Source AI. Attach files and pictures, use the live call bar, mute, switch bots, keep call audio in the background, and reopen saved chats. Copy or share any message, long-press text to select it, copy or export the full chat, find words in the chat, and use free Plan Mode (`/plan`) to get a plan before any tool runs. |
 | Reasoning Brain & App Creator | Pick Auto, Cloud, Ollama or On-Device routing. Cloud providers are OpenRouter, OpenAI, Anthropic and Gemini with keys in the encrypted vault. Discover the Termux Ollama server, toggle reasoning trace, Think, DeepSearch and Always-On Cloud, create a new Android app from scratch through GitHub, and install the latest built APK. |
 | Ecosystem Hub | Manage every repo in `toniruffin27-wq`: refresh the list, AI edit a file on a `bots/<task-id>` work branch with a pull request, upgrade CI, self-heal a repo, install the latest release APK, and launch installed sister apps. |
 | Cloud Services | Shows honest status for six cloud extensions, saves HTTPS endpoint URLs and optional bearer tokens, tests the shared Cloudflare Bridge health, and stores webhook, Linux VM and telephony endpoints. |
@@ -84,6 +84,16 @@ app's Android keystore. Deny does nothing. The app does not invent a yes.
   you approved.
 - A status line reports success only after an HTTP code, saved file or system app that opened. A model sentence
   does not count as proof.
+
+## Free copy and Plan Mode
+
+Source Hub has local, zero-cost text tools modeled on the free Grok Build chat workflow:
+
+- Every message has **Copy** and **Share** buttons.
+- Long-press text in chat or on any information card to select and copy it.
+- The **•••** chat menu has **Copy full conversation**, **Copy last reply**, **Share full conversation**, **Find in conversation**, and **Plan Mode**.
+- Slash commands: `/copy`, `/copy 2`, `/export`, `/find words`, `/plan`, `/plan task`, and `/help`.
+- **Plan Mode** only asks the model for a plan. It does not run tools, edit files, send messages, buy anything, or change settings until you turn it off. A bar in the chat shows when Plan Mode is on.
 
 ## Install on Android
 

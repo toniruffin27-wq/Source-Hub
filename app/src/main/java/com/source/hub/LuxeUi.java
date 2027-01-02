@@ -167,7 +167,24 @@ public final class LuxeUi {
         tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14f);
         tv.setTypeface(SANS_REGULAR);
         tv.setLineSpacing(dp(c, 2.5f), 1.08f);
+        // Free copy: long-press any information text to select and copy it.
+        tv.setTextIsSelectable(true);
         return tv;
+    }
+
+    /** Small pill action used for Copy and Share on each chat message. */
+    public static TextView actionChip(Context c, Theme t, String label, View.OnClickListener onClick) {
+        TextView chip = new TextView(c);
+        chip.setText(label);
+        chip.setTextColor(t.textPrimary);
+        chip.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        chip.setTypeface(SANS_MEDIUM);
+        chip.setBackground(pillBg(c, t, false));
+        chip.setPadding(dp(c, 12), dp(c, 6), dp(c, 12), dp(c, 6));
+        chip.setClickable(true);
+        chip.setFocusable(true);
+        chip.setOnClickListener(onClick);
+        return chip;
     }
 
     public static TextView statusPill(Context c, Theme t, String text, int dotColor) {
