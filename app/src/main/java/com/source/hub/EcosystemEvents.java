@@ -23,7 +23,7 @@ public final class EcosystemEvents {
     public static final long MAX_AGE_MS = 10 * 60_000L;
     public static final long MAX_SKEW_MS = 2 * 60_000L;
 
-    public enum Type { MEMORY_FACT, TURN_UPDATED, ATTACHMENT_PARSED, ITEM_DELETED, STATUS, HANDOFF, THREAD_SYNC }
+    public enum Type { MEMORY_FACT, TURN_UPDATED, ATTACHMENT_PARSED, ITEM_DELETED, STATUS, HANDOFF, THREAD_SYNC, ISSUE_EVENT }
 
     public static final List<String> PEERS = Collections.unmodifiableList(Arrays.asList(
             EcosystemPins.SEVZ, EcosystemPins.SOURCEBOTS, EcosystemPins.GSAI
@@ -78,11 +78,42 @@ public final class EcosystemEvents {
             String from = o.optString("from", "");
             if (verifiedSender != null && !verifiedSender.equals(from)) return null;
             long ts = o.optLong("ts", 0);
-            if (now - ts > MAX_AGE_MS || ts - now > MAX_SKEW_MS) return null;
-            Type type = Type.valueOf(o.optString("type", "STATUS"));
+            if (ts <= 0 || now - ts > MAX_AGE_MS || ts - now > MAX_SKEW_MS) return null;
+            Type type = Type.valueOf(mapLegacyType(o.optString("type", "STATUS")));
             return new Event(o.optString("id", ""), from, type, ts, o.optJSONObject("data"));
         } catch (Exception e) {
             return null;
+        }
+    }
+
+    /** v2.3.1: also accepts the SourceBots envelope (source/payload) and its type names. */
+    public static Event decodeFlexible(String json, String verifiedSender, long now) {
+        if (json == null || json.length() > MAX_BYTES) return null;
+        try {
+            JSONObject o = new JSONObject(json);
+            if (o.has("source") && o.has("payload")) {
+                String from = o.optString("source", "");
+                if (verifiedSender != null && !verifiedSender.equals(from)) return null;
+                long ts = o.optLong("ts", 0);
+                if (ts <= 0 || now - ts > MAX_AGE_MS || ts - now > MAX_SKEW_MS) return null;
+                Type type = Type.valueOf(mapLegacyType(o.optString("type", "STATUS")));
+                String id = o.optString("id", "");
+                if (id.isEmpty()) id = from + ":" + ts;
+                return new Event(id, from, type, ts, o.optJSONObject("payload"));
+            }
+        } catch (Exception ignored) {}
+        return decode(json, verifiedSender, now);
+    }
+
+    public static String mapLegacyType(String t) {
+        if (t == null) return "STATUS";
+        switch (t) {
+            case "MEMORY_WRITTEN": return "MEMORY_FACT";
+            case "TURN_COMPLETED": return "TURN_UPDATED";
+            case "BOT_DELETED": return "ITEM_DELETED";
+            case "CONTEXT_HANDOFF": return "HANDOFF";
+            case "CI_STATUS": case "CI_HEALED": case "BOT_CREATED": case "STATE_SYNC": return "STATUS";
+            default: return t;
         }
     }
 }

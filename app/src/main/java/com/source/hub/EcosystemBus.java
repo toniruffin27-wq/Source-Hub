@@ -1,12 +1,14 @@
 package com.source.hub;
 
 import android.app.ActivityOptions;
+import android.app.BroadcastOptions;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageInfo;
 import android.content.pm.PackageManager;
 import android.content.pm.Signature;
 import android.os.Build;
+import android.os.Bundle;
 
 import org.json.JSONObject;
 
@@ -31,7 +33,10 @@ public final class EcosystemBus {
                     .setPackage(pkg)
                     .putExtra(EcosystemEvents.EXTRA_EVENT, payload);
             try {
-                ctx.sendBroadcast(intent);
+                if (Build.VERSION.SDK_INT >= 34) {
+                    Bundle opts = BroadcastOptions.makeBasic().setShareIdentityEnabled(true).toBundle();
+                    ctx.sendBroadcast(intent, null, opts);
+                } else ctx.sendBroadcast(intent);
                 sent++;
             } catch (Exception ignored) {}
         }
@@ -41,22 +46,38 @@ public final class EcosystemBus {
     public boolean handOff(Context activity, String pkg, String title, String summary, String memoryCursor) {
         if (!installed(ctx, pkg) || !pinned(ctx, pkg)) return false;
         try {
+            long mc = 0;
+            try { mc = Long.parseLong(memoryCursor == null ? "0" : memoryCursor.trim()); } catch (Exception ignored) {}
             JSONObject h = new JSONObject()
+                    .put("v", EcosystemEvents.VERSION)
                     .put("from", EcosystemPins.SOURCEHUB)
+                    .put("chatId", "")
                     .put("title", title == null ? "" : title)
                     .put("summary", summary == null ? "" : summary)
+                    .put("memoryCursor", mc)
                     .put("cursor", memoryCursor == null ? "" : memoryCursor)
                     .put("ts", System.currentTimeMillis());
             Intent i = new Intent(EcosystemEvents.ACTION_HANDOFF)
                     .setPackage(pkg)
-                    .putExtra(EcosystemEvents.EXTRA_HANDOFF, h.toString());
+                    .putExtra(EcosystemEvents.EXTRA_HANDOFF, h.toString())
+                    .putExtra("handoff", h.toString())
+                    .putExtra("source", EcosystemPins.SOURCEHUB)
+                    .putExtra("title", title == null ? "" : title)
+                    .putExtra("summary", summary == null ? "" : summary);
+            Bundle opts = Build.VERSION.SDK_INT >= 34
+                    ? ActivityOptions.makeBasic().setShareIdentityEnabled(true).toBundle() : null;
             if (i.resolveActivity(ctx.getPackageManager()) == null) {
                 Intent launch = ctx.getPackageManager().getLaunchIntentForPackage(pkg);
                 if (launch == null) return false;
-                launch.putExtra(EcosystemEvents.EXTRA_HANDOFF, h.toString());
-                activity.startActivity(launch);
-            } else if (Build.VERSION.SDK_INT >= 34) {
-                activity.startActivity(i, ActivityOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
+                launch.putExtra(EcosystemEvents.EXTRA_HANDOFF, h.toString())
+                        .putExtra("handoff", h.toString())
+                        .putExtra("source", EcosystemPins.SOURCEHUB)
+                        .putExtra("title", title == null ? "" : title)
+                        .putExtra("summary", summary == null ? "" : summary);
+                if (opts != null) activity.startActivity(launch, opts);
+                else activity.startActivity(launch);
+            } else if (opts != null) {
+                activity.startActivity(i, opts);
             } else {
                 activity.startActivity(i);
             }

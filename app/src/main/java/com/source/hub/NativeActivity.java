@@ -381,6 +381,8 @@ public class NativeActivity extends Activity {
 
     private void handleIncomingHandoff(Intent intent) {
         if (intent == null) return;
+        int openPage = intent.getIntExtra("openPage", -1);
+        if (openPage == 13) showPage(13);
         String packetJson = intent.getStringExtra(EcosystemEvents.EXTRA_BUILD_PACKET);
         if (packetJson != null && !packetJson.trim().isEmpty()) {
             try {
@@ -418,9 +420,64 @@ public class NativeActivity extends Activity {
             return;
         }
         String prompt = intent.getStringExtra(EcosystemEvents.EXTRA_HANDOFF);
+        if (prompt == null || prompt.trim().isEmpty()) prompt = intent.getStringExtra("handoff");
         if (prompt != null && !prompt.trim().isEmpty()) {
+            String text = prompt.trim();
+            if (text.startsWith("{")) {
+                try {
+                    JSONObject o = new JSONObject(text);
+                    String sender = o.optString("from", o.optString("source", ""));
+                    if (!sender.isEmpty() && !EcosystemBus.pinned(this, sender)) return;
+                    String app = EcosystemPins.SEVZ.equals(sender) ? "Sevz"
+                            : EcosystemPins.GSAI.equals(sender) ? "Great Source AI"
+                            : EcosystemPins.SOURCEBOTS.equals(sender) ? "SourceBots" : "a Source app";
+                    String title = o.optString("title", "").trim();
+                    String summary = o.optString("summary", "").trim();
+                    if (!summary.isEmpty()) {
+                        text = "Continued from " + app + (title.isEmpty() ? "" : " (" + title + ")") + ":\n" + summary;
+                    } else if (!title.isEmpty()) {
+                        text = title;
+                    } else {
+                        return;
+                    }
+                } catch (Exception ignored) {}
+            }
             showPage(0);
-            handlePrompt(prompt.trim(), false);
+            handlePrompt(text, false);
+        }
+    }
+
+    /** v2.3.1: asks Great Source AI to work on a task right away. */
+    private void askGreatSourceAi(String text) {
+        if (text == null || text.trim().isEmpty()) { Toast.makeText(this, "Type a task first", Toast.LENGTH_SHORT).show(); return; }
+        try {
+            Intent i = new Intent("com.unfiltered.chat.action.SEND_TO_GSAI");
+            i.setPackage(EcosystemPins.GSAI);
+            i.putExtra("text", text.trim());
+            i.putExtra("source_app", "source_hub");
+            if (android.os.Build.VERSION.SDK_INT >= 34)
+                startActivity(i, android.app.ActivityOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
+            else startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(this, "Great Source AI is not installed", Toast.LENGTH_SHORT).show();
+        }
+    }
+
+    /** v2.3.1: asks Source Bots to take a task. Empty bot_name shows the bot picker. */
+    private void askSourceBots(String text) {
+        if (text == null || text.trim().isEmpty()) { Toast.makeText(this, "Type a task first", Toast.LENGTH_SHORT).show(); return; }
+        try {
+            Intent i = new Intent("com.sourcebots.action.SEND_TO_BOT");
+            i.setPackage(EcosystemPins.SOURCEBOTS);
+            i.putExtra("bot_name", "");
+            i.putExtra("text", text.trim());
+            i.putExtra("source", "source_hub");
+            i.putExtra("start", true);
+            if (android.os.Build.VERSION.SDK_INT >= 34)
+                startActivity(i, android.app.ActivityOptions.makeBasic().setShareIdentityEnabled(true).toBundle());
+            else startActivity(i);
+        } catch (Exception e) {
+            Toast.makeText(this, "Source Bots is not installed", Toast.LENGTH_SHORT).show();
         }
     }
 
@@ -2763,6 +2820,14 @@ public class NativeActivity extends Activity {
         card.addView(LuxeUi.body(this, theme, "Dynamically manages ALL repositories in toniruffin27-wq (core apps, Source Music, and every new app you create) via zero-paste Cloudflare Bridge."));
         final TextView logOut = LuxeUi.body(this, theme, "Loading all repositories in your GitHub account...");
         card.addView(logOut);
+
+        // v2.3.1: send work to the other two Source apps and let them act.
+        card.addView(LuxeUi.subheading(this, theme, "Ask Great Source AI or Source Bots to do something"));
+        final EditText taskField = LuxeUi.field(this, theme, "Task, fix, or question for another Source app");
+        card.addView(taskField);
+        Button askGsai = LuxeUi.goldButton(this, theme, "Ask Great Source AI", true, v -> askGreatSourceAi(taskField.getText() == null ? "" : taskField.getText().toString()));
+        Button askBots = LuxeUi.goldButton(this, theme, "Ask Source Bots", false, v -> askSourceBots(taskField.getText() == null ? "" : taskField.getText().toString()));
+        card.addView(LuxeUi.buttonRow(this, askGsai, askBots));
 
         // AI Edit / Fix / Upgrade Any Repo File
         card.addView(LuxeUi.subheading(this, theme, "Edit, Fix, Change or Upgrade Any Repo File"));

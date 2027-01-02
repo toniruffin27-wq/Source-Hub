@@ -60,6 +60,17 @@ public final class EcoIssueReporter {
     }
 
     private static void ingestLocalEvent(Context context, JSONObject event) {
+        ingest(context, event);
+    }
+
+    /** v2.3.1: validates and ingests an IssueEvent received live over the ecosystem bus. Returns true when new. */
+    public static boolean ingestIncoming(Context context, JSONObject event) {
+        return ingest(context, event);
+    }
+
+    private static boolean ingest(Context context, JSONObject event) {
+        if (context == null || event == null) return false;
+        if (!EcosystemProtocol.validateIssueEvent(event).ok()) return false;
         try {
             JSONObject issue = new JSONObject()
                     .put("number", 0)
@@ -70,8 +81,10 @@ public final class EcoIssueReporter {
             if (queue.ingestGithubIssue(issue).accepted) {
                 saveQueue(context, queue);
                 notifyOnce(context, event);
+                return true;
             }
         } catch (Exception ignored) {}
+        return false;
     }
 
     private static void enqueueOutbox(Context context, JSONObject event) {

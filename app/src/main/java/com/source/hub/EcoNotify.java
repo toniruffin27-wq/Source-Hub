@@ -96,6 +96,7 @@ public final class EcoNotify {
         int flags = PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT;
         Intent open = new Intent(context, NativeActivity.class);
         open.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        if (kind == KIND_ISSUE) open.putExtra("openPage", 13);
         PendingIntent openPi = PendingIntent.getActivity(context, 0, open, flags);
         Notification.Builder builder = new Notification.Builder(context, channelId)
                 .setSmallIcon(kind == KIND_ISSUE ? android.R.drawable.stat_notify_error : android.R.drawable.stat_notify_sync)

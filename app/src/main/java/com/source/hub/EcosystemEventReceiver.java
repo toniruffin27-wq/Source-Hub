@@ -13,9 +13,11 @@ public class EcosystemEventReceiver extends BroadcastReceiver {
     public void onReceive(Context context, Intent intent) {
         if (intent == null || !EcosystemEvents.ACTION_EVENT.equals(intent.getAction())) return;
         String raw = intent.getStringExtra(EcosystemEvents.EXTRA_EVENT);
+        if (raw == null || raw.isEmpty()) raw = intent.getStringExtra("envelope");
         if (raw == null || raw.isEmpty()) return;
-        EcosystemEvents.Event ev = EcosystemEvents.decode(raw, null, System.currentTimeMillis());
-        if (ev == null) return;
+        EcosystemEvents.Event ev = EcosystemEvents.decodeFlexible(raw, null, System.currentTimeMillis());
+        if (ev == null || ev.from == null || ev.from.isEmpty()) return;
+        if (EcosystemPins.SOURCEHUB.equals(ev.from)) return;
         if (!EcosystemBus.pinned(context, ev.from)) return;
 
         CrossBotThreadStore threads = new CrossBotThreadStore(HubStore.hubDir(context));
@@ -27,6 +29,8 @@ public class EcosystemEventReceiver extends BroadcastReceiver {
                 MemoryStore mem = new MemoryStore(HubStore.hubDir(context));
                 mem.add("[" + ev.from + "] " + fact);
             }
+        } else if (ev.type == EcosystemEvents.Type.ISSUE_EVENT) {
+            EcoIssueReporter.ingestIncoming(context, ev.data);
         }
     }
 }
